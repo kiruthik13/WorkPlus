@@ -280,6 +280,18 @@ export default function CTODashboardScreen() {
       <ListRow
         left={
           <View style={[styles.kpiIconBox, { backgroundColor: colors.primarySoft }]}>
+            <FolderKanban size={ICON_SIZES.sm} color={colors.primary} />
+          </View>
+        }
+        title="Projects & Members"
+        subtitle="Create projects & assign multiple Team Leads / Members"
+        onPress={() => router.push('/project/manage' as never)}
+        showChevron
+        showDivider
+      />
+      <ListRow
+        left={
+          <View style={[styles.kpiIconBox, { backgroundColor: colors.primarySoft }]}>
             <UserPlus size={ICON_SIZES.sm} color={colors.primary} />
           </View>
         }

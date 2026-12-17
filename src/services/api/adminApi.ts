@@ -123,11 +123,26 @@ export function createProjectApi(payload: {
   code: string;
   name: string;
   description?: string;
+  teamIds?: string[];
+  memberIds?: string[];
 }) {
   return apiRequest<{ id: string; code: string; name: string }>('/projects', {
     method: 'POST',
     body: payload,
   });
+}
+
+export function updateProjectMembersApi(
+  projectId: string,
+  payload: { addMemberIds?: string[]; removeMemberIds?: string[] },
+) {
+  return apiRequest<{ projectId: string; memberIds: string[] }>(
+    `/projects/${projectId}/members`,
+    {
+      method: 'PATCH',
+      body: payload,
+    },
+  );
 }
 
 export function changeOwnEmailApi(newEmail: string) {

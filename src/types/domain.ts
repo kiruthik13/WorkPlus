@@ -89,6 +89,7 @@ export interface Project {
   status: ProjectStatus;
   ownerId: string;
   teamIds: string[];
+  memberIds?: string[];
   startDate: string;
   targetEndDate: string;
   milestones: ProjectMilestone[];

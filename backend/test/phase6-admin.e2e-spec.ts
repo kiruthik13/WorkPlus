@@ -403,4 +403,67 @@ describeIfLive('Phase 6 Enterprise Administration & Employee Lifecycle (Unmocked
     await adminSupabase.auth.admin.deleteUser(createdMgrAuthUserId);
     await adminSupabase.auth.admin.deleteUser(createdLeadMemAuthUserId);
   }, 120000);
+
+  it('supports multi-member project creation by Manager and member add/remove by assigned Team Lead', async () => {
+    const [manager, teamLead, member] = await Promise.all([
+      loginAs('karthikraj.wp2602@gmail.com'),
+      loginAs('divyakrishnan.wp2605@gmail.com'),
+      loginAs('ajaymenon.wp2611@gmail.com'),
+    ]);
+
+    const code = `P${Date.now().toString().slice(-6)}`;
+    const createdProj = await request(app.getHttpServer())
+      .post('/api/v1/projects')
+      .set('Authorization', `Bearer ${manager.accessToken}`)
+      .send({
+        code,
+        name: 'Multi-Member Test Project',
+        memberIds: [teamLead.actor.profileId, manager.actor.profileId],
+      })
+      .expect(201);
+
+    const projectId = createdProj.body.id as string;
+
+    // Assigned Team Lead adds & removes their own team member
+    const added = await request(app.getHttpServer())
+      .patch(`/api/v1/projects/${projectId}/members`)
+      .set('Authorization', `Bearer ${teamLead.accessToken}`)
+      .send({ addMemberIds: [member.actor.profileId] })
+      .expect(200);
+    expect(added.body.memberIds).toContain(member.actor.profileId);
+
+    const removed = await request(app.getHttpServer())
+      .patch(`/api/v1/projects/${projectId}/members`)
+      .set('Authorization', `Bearer ${teamLead.accessToken}`)
+      .send({ removeMemberIds: [member.actor.profileId] })
+      .expect(200);
+    expect(removed.body.memberIds).not.toContain(member.actor.profileId);
+
+    // Team Lead cannot add an employee from an unrelated team
+    await request(app.getHttpServer())
+      .patch(`/api/v1/projects/${projectId}/members`)
+      .set('Authorization', `Bearer ${teamLead.accessToken}`)
+      .send({ addMemberIds: ['20000000-0000-4000-8000-000000000109'] })
+      .expect(403);
+
+    // Cleanup synthetic project
+    await db.withActorTransaction(
+      {
+        profileId: manager.actor.profileId,
+        authUserId: 'cleanup',
+        organizationId: '11111111-1111-4111-8111-111111111111',
+        email: manager.actor.email,
+        name: 'Cleanup',
+        role: 'manager',
+        teamId: null,
+        managedTeamIds: [],
+        managerId: null,
+        isActive: true,
+      },
+      async (client) => {
+        await client.query('DELETE FROM audit_logs WHERE entity_id = $1', [projectId]);
+        await client.query('DELETE FROM projects WHERE id = $1', [projectId]);
+      },
+    );
+  }, 60000);
 });

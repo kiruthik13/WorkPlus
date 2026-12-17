@@ -102,6 +102,7 @@ function RootNavigator() {
         <Stack.Screen name="task/[id]" options={{ presentation: 'card' }} />
         <Stack.Screen name="task/create" options={{ presentation: 'modal' }} />
         <Stack.Screen name="team/[id]" options={{ presentation: 'card' }} />
+        <Stack.Screen name="project/manage" options={{ presentation: 'card' }} />
         <Stack.Screen name="employee/[id]" options={{ presentation: 'card' }} />
         <Stack.Screen name="admin/index" options={{ presentation: 'card' }} />
         <Stack.Screen name="admin/provision" options={{ presentation: 'card' }} />

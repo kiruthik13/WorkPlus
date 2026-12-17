@@ -238,6 +238,14 @@ export default function ManagerDashboardScreen() {
                 <Card noPadding>
                   <ListRow
                     left={<BarChart3 size={ICON_SIZES.md} color={colors.primary} />}
+                    title="Projects & Members"
+                    subtitle="Create projects & assign multiple Team Leads / Members"
+                    onPress={() => router.push('/project/manage' as never)}
+                    showChevron
+                    showDivider
+                  />
+                  <ListRow
+                    left={<BarChart3 size={ICON_SIZES.md} color={colors.primary} />}
                     title="What-If Assignment Simulator"
                     subtitle="Compare team capacity & skill match before assigning"
                     onPress={() => router.push('/intelligence/simulator' as never)}
@@ -279,6 +287,14 @@ export default function ManagerDashboardScreen() {
               {teamCapacitySection}
               {keyReportsSection}
               <Card noPadding>
+                <ListRow
+                  left={<BarChart3 size={ICON_SIZES.md} color={colors.primary} />}
+                  title="Projects & Members"
+                  subtitle="Create projects & assign multiple Team Leads / Members"
+                  onPress={() => router.push('/project/manage' as never)}
+                  showChevron
+                  showDivider
+                />
                 <ListRow
                   left={<BarChart3 size={ICON_SIZES.md} color={colors.primary} />}
                   title="What-If Assignment Simulator"

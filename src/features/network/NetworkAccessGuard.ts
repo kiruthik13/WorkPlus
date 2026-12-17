@@ -16,7 +16,7 @@ const ROLE_HOME_MAP: Record<Role, string> = {
 };
 
 const ROLE_GROUPS = new Set(['(cto)', '(manager)', '(team-lead)', '(member)']);
-const PROTECTED_SHARED_SEGMENTS = new Set(['task', 'team', 'employee', 'notifications', 'admin']);
+const PROTECTED_SHARED_SEGMENTS = new Set(['task', 'team', 'project', 'employee', 'notifications', 'admin', 'intelligence']);
 
 export function isProtectedSegment(topSegment: string | undefined): boolean {
   if (!topSegment) return false;

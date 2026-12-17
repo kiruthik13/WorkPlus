@@ -50,6 +50,7 @@ interface RawProjectRow {
   status: Project['status'];
   owner_id: string;
   team_ids: string[];
+  member_ids?: string[];
   start_date: string;
   target_end_date: string;
   milestones: Project['milestones'];
@@ -211,6 +212,7 @@ export async function fetchBackendWorkspaceData(role: Role): Promise<BackendWork
     status: p.status,
     ownerId: p.owner_id,
     teamIds: p.team_ids ?? [],
+    memberIds: p.member_ids ?? [],
     startDate: String(p.start_date).slice(0, 10),
     targetEndDate: String(p.target_end_date).slice(0, 10),
     milestones: p.milestones ?? [],

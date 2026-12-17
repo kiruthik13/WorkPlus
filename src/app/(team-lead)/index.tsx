@@ -116,12 +116,20 @@ export default function TeamLeadDashboardScreen() {
               style={{ flex: 1 }}
             />
           </View>
-          <PrimaryButton
-            title="Add Team Member"
-            icon={<UserPlus size={16} color={colors.white} />}
-            onPress={() => router.push('/admin/provision' as never)}
-            style={{ marginTop: 10 }}
-          />
+          <View style={{ flexDirection: 'row', gap: 10, marginTop: 10 }}>
+            <PrimaryButton
+              title="Add Team Member"
+              icon={<UserPlus size={16} color={colors.white} />}
+              onPress={() => router.push('/admin/provision' as never)}
+              style={{ flex: 1 }}
+            />
+            <PrimaryButton
+              title="Project Members"
+              variant="secondary"
+              onPress={() => router.push('/project/manage' as never)}
+              style={{ flex: 1 }}
+            />
+          </View>
         </View>
       ) : null}
 

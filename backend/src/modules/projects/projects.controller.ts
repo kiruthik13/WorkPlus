@@ -1,6 +1,6 @@
-import { Body, Controller, Get, Param, ParseUUIDPipe, Post } from '@nestjs/common';
+import { Body, Controller, Get, Param, ParseUUIDPipe, Patch, Post } from '@nestjs/common';
 import { ApiBearerAuth, ApiOperation, ApiTags } from '@nestjs/swagger';
-import { IsArray, IsDateString, IsIn, IsOptional, IsString, IsUUID, MaxLength, MinLength } from 'class-validator';
+import { ArrayUnique, IsArray, IsDateString, IsIn, IsOptional, IsString, IsUUID, MaxLength, MinLength } from 'class-validator';
 import { CurrentActor } from '../../common/decorators/current-actor.decorator';
 import { Roles } from '../../common/decorators/auth.decorators';
 import { AuthenticatedActor } from '../../common/types/domain.types';
@@ -32,8 +32,29 @@ class CreateProjectDto {
 
   @IsOptional()
   @IsArray()
+  @ArrayUnique()
   @IsUUID('4', { each: true })
   teamIds?: string[];
+
+  @IsOptional()
+  @IsArray()
+  @ArrayUnique()
+  @IsUUID('4', { each: true })
+  memberIds?: string[];
+}
+
+class UpdateProjectMembersDto {
+  @IsOptional()
+  @IsArray()
+  @ArrayUnique()
+  @IsUUID('4', { each: true })
+  addMemberIds?: string[];
+
+  @IsOptional()
+  @IsArray()
+  @ArrayUnique()
+  @IsUUID('4', { each: true })
+  removeMemberIds?: string[];
 }
 
 class DecideApprovalDto {
@@ -61,6 +82,17 @@ export class ProjectsController {
     @Body() dto: CreateProjectDto,
   ) {
     return this.projectsService.createProject(actor, dto);
+  }
+
+  @Roles('cto', 'manager', 'team_lead')
+  @Patch('projects/:id/members')
+  @ApiOperation({ summary: 'Add or remove project members (CTO, Manager, or assigned Team Lead)' })
+  updateProjectMembers(
+    @CurrentActor() actor: AuthenticatedActor,
+    @Param('id', ParseUUIDPipe) id: string,
+    @Body() dto: UpdateProjectMembersDto,
+  ) {
+    return this.projectsService.updateProjectMembers(actor, id, dto);
   }
 
   @Roles('cto', 'manager')
