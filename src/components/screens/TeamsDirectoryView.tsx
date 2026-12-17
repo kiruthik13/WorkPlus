@@ -145,6 +145,12 @@ export function TeamsDirectoryView() {
                 style={{ flex: 1 }}
               />
             </View>
+          ) : actor.role === 'team_lead' ? (
+            <PrimaryButton
+              title="Add Team Member"
+              icon={<UserPlus size={16} color={colors.white} />}
+              onPress={() => router.push('/admin/provision' as never)}
+            />
           ) : null}
 
           {teamWorkloads.length === 0 ? (

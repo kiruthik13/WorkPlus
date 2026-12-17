@@ -88,7 +88,7 @@ describeIfLive('Phase 6 Enterprise Administration & Employee Lifecycle (Unmocked
     const memberCode = `99${suffix}`;
     const memberEmail = `phase6.mem.${suffix}@workpulse.io`;
 
-    // 1. Member & Team Lead cannot provision employees or access audit logs
+    // 1. Member cannot provision employees or access audit logs; Team Lead cannot provision privileged roles or unrelated teams
     await request(app.getHttpServer())
       .post('/api/v1/users/provision')
       .set('Authorization', `Bearer ${member.accessToken}`)
@@ -106,10 +106,23 @@ describeIfLive('Phase 6 Enterprise Administration & Employee Lifecycle (Unmocked
       .set('Authorization', `Bearer ${teamLead.accessToken}`)
       .send({
         employeeCode: memberCode,
-        name: 'Unauthorized Lead Attempt',
+        name: 'Lead Forbidden Role',
+        email: memberEmail,
+        title: 'Lead',
+        role: 'team_lead',
+      })
+      .expect(403);
+
+    await request(app.getHttpServer())
+      .post('/api/v1/users/provision')
+      .set('Authorization', `Bearer ${teamLead.accessToken}`)
+      .send({
+        employeeCode: memberCode,
+        name: 'Lead Cross Team Attempt',
         email: memberEmail,
         title: 'Engineer',
         role: 'member',
+        teamId: '30000000-0000-4000-8000-000000000002',
       })
       .expect(403);
 

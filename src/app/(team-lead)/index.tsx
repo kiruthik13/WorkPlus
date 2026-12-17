@@ -2,7 +2,7 @@ import React, { useMemo } from 'react';
 import { StyleSheet, View } from 'react-native';
 import { router } from 'expo-router';
 import { format } from 'date-fns';
-import { Plus } from 'lucide-react-native';
+import { Plus, UserPlus } from 'lucide-react-native';
 import {
   AttentionRow,
   Card,
@@ -116,6 +116,12 @@ export default function TeamLeadDashboardScreen() {
               style={{ flex: 1 }}
             />
           </View>
+          <PrimaryButton
+            title="Add Team Member"
+            icon={<UserPlus size={16} color={colors.white} />}
+            onPress={() => router.push('/admin/provision' as never)}
+            style={{ marginTop: 10 }}
+          />
         </View>
       ) : null}
 

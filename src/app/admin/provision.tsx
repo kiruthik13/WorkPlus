@@ -28,23 +28,34 @@ export default function ProvisionEmployeeScreen() {
 
   const actor = employees.find((e) => e.id === activeUserId);
   const isCto = actor?.role === 'cto';
+  const isTeamLead = actor?.role === 'team_lead';
   const [employeeCode, setEmployeeCode] = useState('');
   const [name, setName] = useState('');
   const [email, setEmail] = useState('');
   const [title, setTitle] = useState('');
   const [role, setRole] = useState<Role>(isCto ? 'manager' : 'member');
-  const [teamId, setTeamId] = useState<string | undefined>(undefined);
+  const [teamId, setTeamId] = useState<string | undefined>(isTeamLead ? (actor?.teamId ?? undefined) : undefined);
   const [managerId, setManagerId] = useState<string | undefined>(actor?.id);
   const [weeklyHours, setWeeklyHours] = useState('40');
   const [skillsText, setSkillsText] = useState('');
   const [submitting, setSubmitting] = useState(false);
 
-  if (!actor || (actor.role !== 'cto' && actor.role !== 'manager')) {
+  if (!actor || (actor.role !== 'cto' && actor.role !== 'manager' && actor.role !== 'team_lead')) {
     return null;
   }
 
-  const effectiveRole: Role = isCto ? 'manager' : role === 'team_lead' ? 'team_lead' : 'member';
-  const allowedRoles: Role[] = isCto ? ['manager'] : ['team_lead', 'member'];
+  const effectiveRole: Role = isCto
+    ? 'manager'
+    : isTeamLead
+      ? 'member'
+      : role === 'team_lead'
+        ? 'team_lead'
+        : 'member';
+  const allowedRoles: Role[] = isCto
+    ? ['manager']
+    : isTeamLead
+      ? ['member']
+      : ['team_lead', 'member'];
   const trimmedCode = employeeCode.trim();
   const isWorkIdValid = /^[0-9]{8}$/.test(trimmedCode);
   const showWorkIdError = trimmedCode.length > 0 && !isWorkIdValid;
@@ -93,8 +104,8 @@ export default function ProvisionEmployeeScreen() {
         email: email.trim().toLowerCase(),
         title: title.trim(),
         role: effectiveRole,
-        teamId: isCto || effectiveRole === 'team_lead' ? undefined : teamId,
-        managerId: isCto || effectiveRole === 'team_lead' ? actor.id : managerId ?? actor.id,
+        teamId: isCto || effectiveRole === 'team_lead' ? undefined : isTeamLead ? (actor.teamId ?? undefined) : teamId,
+        managerId: isCto || isTeamLead || effectiveRole === 'team_lead' ? actor.id : managerId ?? actor.id,
         weeklyCapacityMinutes: Math.round(hours * 60),
         skills: skillsText
           .split(',')
@@ -124,7 +135,7 @@ export default function ProvisionEmployeeScreen() {
       <Pressable onPress={() => router.back()} style={styles.backRow}>
         <ArrowLeft size={ICON_SIZES.lg} color={colors.text} />
         <Text style={[TYPOGRAPHY.screenTitle, { color: colors.text }]}>
-          {isCto ? 'Add Manager' : 'Add Employee'}
+          {isCto ? 'Add Manager' : isTeamLead ? 'Add Team Member' : 'Add Employee'}
         </Text>
       </Pressable>
 
@@ -181,7 +192,7 @@ export default function ProvisionEmployeeScreen() {
         <Text style={[TYPOGRAPHY.captionMedium, { color: colors.textSecondary, marginTop: SPACING.sm, marginBottom: 6 }]}>
           Organizational Role
         </Text>
-        {isCto ? (
+        {isCto || isTeamLead ? (
           <View
             style={[
               styles.chip,
@@ -192,7 +203,7 @@ export default function ProvisionEmployeeScreen() {
               },
             ]}>
             <Text style={{ color: colors.primary, fontSize: 13, fontWeight: '600' }}>
-              Manager (Reports directly to CTO)
+              {isCto ? 'Manager (Reports directly to CTO)' : 'Team Member (Added to your team)'}
             </Text>
           </View>
         ) : (
@@ -227,8 +238,8 @@ export default function ProvisionEmployeeScreen() {
       </Card>
 
       <Card style={{ marginBottom: SPACING.lg }}>
-        <SectionHeader title={isCto || effectiveRole === 'team_lead' ? 'Capacity & Skills' : 'Team & Capacity'} />
-        {!isCto && effectiveRole === 'member'
+        <SectionHeader title={isCto || isTeamLead || effectiveRole === 'team_lead' ? 'Capacity & Skills' : 'Team & Capacity'} />
+        {!isCto && !isTeamLead && effectiveRole === 'member'
           ? teams
               .filter((t) => t.managerId === actor.id)
               .map((t, idx, arr) => (

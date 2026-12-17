@@ -85,8 +85,8 @@ export class UsersService {
   }
 
   async provisionEmployee(actor: AuthenticatedActor, dto: ProvisionEmployeeDto) {
-    if (actor.role !== 'cto' && actor.role !== 'manager') {
-      throw new ForbiddenException('Only CTO or Managers can provision employees.');
+    if (actor.role !== 'cto' && actor.role !== 'manager' && actor.role !== 'team_lead') {
+      throw new ForbiddenException('Only CTO, Managers, or Team Leads can provision employees.');
     }
     if (actor.role === 'cto' && dto.role !== 'manager') {
       throw new ForbiddenException(
@@ -97,6 +97,20 @@ export class UsersService {
       throw new ForbiddenException(
         'Managers can only provision Team Lead or Team Member accounts.',
       );
+    }
+    if (actor.role === 'team_lead' && dto.role !== 'member') {
+      throw new ForbiddenException(
+        'Team Leads can only provision Team Member accounts for their own team.',
+      );
+    }
+    const effectiveTeamId =
+      actor.role === 'team_lead' ? (dto.teamId ?? actor.teamId ?? undefined) : dto.teamId;
+    if (actor.role === 'team_lead') {
+      if (!actor.teamId || effectiveTeamId !== actor.teamId) {
+        throw new ForbiddenException(
+          'Team Leads can only provision members into their own assigned team.',
+        );
+      }
     }
 
     const email = dto.email.trim().toLowerCase();
@@ -165,10 +179,10 @@ export class UsersService {
     // Transactionally insert or reconcile profile, skills, team membership, and audit log
     return this.db.withActorTransaction(actor, async (client) => {
       let teamLeadId: string | null = null;
-      if (dto.teamId) {
+      if (effectiveTeamId) {
         const teamRes = await client.query<{ manager_id: string; lead_id: string | null }>(
           `SELECT manager_id, lead_id FROM teams WHERE id = $1 AND organization_id = $2`,
-          [dto.teamId, actor.organizationId],
+          [effectiveTeamId, actor.organizationId],
         );
         const team = teamRes.rows[0];
         if (!team) {
@@ -179,6 +193,11 @@ export class UsersService {
             'Managers cannot provision employees into unrelated teams.',
           );
         }
+        if (actor.role === 'team_lead' && team.lead_id !== actor.profileId) {
+          throw new ForbiddenException(
+            'Team Leads can only provision members into the team they lead.',
+          );
+        }
         teamLeadId = team.lead_id;
       }
 
@@ -186,6 +205,13 @@ export class UsersService {
       if (actor.role === 'cto') {
         if (dto.managerId && dto.managerId !== actor.profileId) {
           throw new ForbiddenException('Managers provisioned by CTO must report to the CTO.');
+        }
+        effectiveManagerId = actor.profileId;
+      } else if (actor.role === 'team_lead') {
+        if (dto.managerId && dto.managerId !== actor.profileId) {
+          throw new ForbiddenException(
+            'Team Members provisioned by a Team Lead must report to that Team Lead.',
+          );
         }
         effectiveManagerId = actor.profileId;
       } else if (actor.role === 'manager') {
@@ -277,12 +303,12 @@ export class UsersService {
         }
       }
 
-      if (dto.teamId && dto.role === 'member') {
+      if (effectiveTeamId && dto.role === 'member') {
         await client.query(
           `INSERT INTO team_memberships (organization_id, team_id, employee_id)
            VALUES ($1, $2, $3)
            ON CONFLICT DO NOTHING`,
-          [actor.organizationId, dto.teamId, profileId],
+          [actor.organizationId, effectiveTeamId, profileId],
         );
       }
 
@@ -292,7 +318,7 @@ export class UsersService {
         action: existing ? 'EMPLOYEE_PROVISION_RECONCILED' : 'EMPLOYEE_PROVISIONED',
         entityType: 'profile',
         entityId: profileId,
-        metadata: { employeeCode: code, email, role: dto.role, teamId: dto.teamId ?? null },
+        metadata: { employeeCode: code, email, role: dto.role, teamId: effectiveTeamId ?? null },
       });
 
       return {
