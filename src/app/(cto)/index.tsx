@@ -9,6 +9,7 @@ import {
   FolderKanban,
   Layers,
   ShieldCheck,
+  UserPlus,
   Users,
 } from 'lucide-react-native';
 import {
@@ -276,6 +277,30 @@ export default function CTODashboardScreen() {
 
   const myWorkSection = (
     <Card noPadding>
+      <ListRow
+        left={
+          <View style={[styles.kpiIconBox, { backgroundColor: colors.primarySoft }]}>
+            <UserPlus size={ICON_SIZES.sm} color={colors.primary} />
+          </View>
+        }
+        title="Add Manager"
+        subtitle="Onboard a Manager with 8-digit Work ID (Bio ID)"
+        onPress={() => router.push('/admin/provision' as never)}
+        showChevron
+        showDivider
+      />
+      <ListRow
+        left={
+          <View style={[styles.kpiIconBox, { backgroundColor: colors.primarySoft }]}>
+            <ShieldCheck size={ICON_SIZES.sm} color={colors.primary} />
+          </View>
+        }
+        title="Enterprise Administration"
+        subtitle="Directory, audit logs & company settings"
+        onPress={() => router.push('/admin' as never)}
+        showChevron
+        showDivider
+      />
       <ListRow
         left={
           <View style={[styles.kpiIconBox, { backgroundColor: colors.primarySoft }]}>

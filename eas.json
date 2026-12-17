@@ -23,7 +23,8 @@
       "env": {
         "EXPO_PUBLIC_USE_BACKEND_API": "true",
         "EXPO_PUBLIC_ALLOW_NETWORK_SIMULATOR": "false",
-        "EXPO_PUBLIC_EXPECTED_SERVER_IDENTITY": "workpulse-intranet-v1"
+        "EXPO_PUBLIC_EXPECTED_SERVER_IDENTITY": "workpulse-intranet-v1",
+        "EXPO_PUBLIC_API_URL": "https://workplus-production.up.railway.app/api/v1"
       }
     },
     "production": {
@@ -31,7 +32,8 @@
       "env": {
         "EXPO_PUBLIC_USE_BACKEND_API": "true",
         "EXPO_PUBLIC_ALLOW_NETWORK_SIMULATOR": "false",
-        "EXPO_PUBLIC_EXPECTED_SERVER_IDENTITY": "workpulse-intranet-v1"
+        "EXPO_PUBLIC_EXPECTED_SERVER_IDENTITY": "workpulse-intranet-v1",
+        "EXPO_PUBLIC_API_URL": "https://workplus-production.up.railway.app/api/v1"
       }
     }
   }

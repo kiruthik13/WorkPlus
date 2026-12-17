@@ -1,7 +1,7 @@
 import React, { useMemo, useState } from 'react';
 import { Modal, Pressable, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
 import { router } from 'expo-router';
-import { Plus, Search, Users } from 'lucide-react-native';
+import { Plus, Search, UserPlus, Users } from 'lucide-react-native';
 import {
   Card,
   EmployeeListRow,
@@ -130,12 +130,21 @@ export function TeamsDirectoryView() {
       {tab === 'teams' ? (
         <View style={{ marginTop: SPACING.xl, gap: SPACING.lg }}>
           {canCreateTeam ? (
-            <PrimaryButton
-              title="Create New Team"
-              variant="secondary"
-              icon={<Plus size={16} color={colors.primary} />}
-              onPress={() => setCreateModalVisible(true)}
-            />
+            <View style={{ flexDirection: 'row', gap: 10 }}>
+              <PrimaryButton
+                title={actor.role === 'cto' ? 'Add Manager' : 'Add Employee'}
+                icon={<UserPlus size={16} color={colors.white} />}
+                onPress={() => router.push('/admin/provision' as never)}
+                style={{ flex: 1 }}
+              />
+              <PrimaryButton
+                title="Create Team"
+                variant="secondary"
+                icon={<Plus size={16} color={colors.primary} />}
+                onPress={() => setCreateModalVisible(true)}
+                style={{ flex: 1 }}
+              />
+            </View>
           ) : null}
 
           {teamWorkloads.length === 0 ? (

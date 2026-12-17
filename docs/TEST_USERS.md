@@ -9,9 +9,10 @@ All 20 accounts below are **synthetic development accounts** seeded in [seed.sql
 | # | Employee Code (Default Password) | Name | Email | Role | Title | Reports To |
 | :- | :--- | :--- | :--- | :--- | :--- | :--- |
 | 1 | `WP-001` | Arjun Kumar | `arjunkumar.wp2601@gmail.com` | `cto` | Chief Technology Officer | — |
-| 2 | `WP-002` | Karthik Raj | `karthikraj.wp2602@gmail.com` | `manager` | VP of Core Engineering | Arjun Kumar (`WP-001`) |
-| 3 | `WP-003` | Priya Sharma | `priyasharma.wp2603@gmail.com` | `manager` | Director of Product & AI | Arjun Kumar (`WP-001`) |
-| 4 | `WP-004` | Rahul Verma | `rahulverma.wp2604@gmail.com` | `manager` | Director of Quality & Cloud | Arjun Kumar (`WP-001`) |
+| 2 | `20260665` | Kiruthik Bairavan | `kiruthikbairavan13@gmail.com` | `cto` | Chief Technology Officer | — |
+| 3 | `WP-002` | Karthik Raj | `karthikraj.wp2602@gmail.com` | `manager` | VP of Core Engineering | Arjun Kumar (`WP-001`) |
+| 4 | `WP-003` | Priya Sharma | `priyasharma.wp2603@gmail.com` | `manager` | Director of Product & AI | Arjun Kumar (`WP-001`) |
+| 5 | `WP-004` | Rahul Verma | `rahulverma.wp2604@gmail.com` | `manager` | Director of Quality & Cloud | Arjun Kumar (`WP-001`) |
 
 ## 2. Team Leads (6 Teams)
 
