@@ -1,0 +1,38 @@
+{
+  "cli": {
+    "version": ">= 14.0.0",
+    "appVersionSource": "local"
+  },
+  "build": {
+    "development": {
+      "developmentClient": true,
+      "distribution": "internal",
+      "android": {
+        "buildType": "apk"
+      },
+      "env": {
+        "EXPO_PUBLIC_USE_BACKEND_API": "true",
+        "EXPO_PUBLIC_ALLOW_NETWORK_SIMULATOR": "true"
+      }
+    },
+    "internal-preview": {
+      "distribution": "internal",
+      "android": {
+        "buildType": "apk"
+      },
+      "env": {
+        "EXPO_PUBLIC_USE_BACKEND_API": "true",
+        "EXPO_PUBLIC_ALLOW_NETWORK_SIMULATOR": "false",
+        "EXPO_PUBLIC_EXPECTED_SERVER_IDENTITY": "workpulse-intranet-v1"
+      }
+    },
+    "production": {
+      "distribution": "internal",
+      "env": {
+        "EXPO_PUBLIC_USE_BACKEND_API": "true",
+        "EXPO_PUBLIC_ALLOW_NETWORK_SIMULATOR": "false",
+        "EXPO_PUBLIC_EXPECTED_SERVER_IDENTITY": "workpulse-intranet-v1"
+      }
+    }
+  }
+}

@@ -1,0 +1,363 @@
+import React, { useMemo, useState } from 'react';
+import { Modal, Pressable, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
+import { router } from 'expo-router';
+import { Plus, Search, Users } from 'lucide-react-native';
+import {
+  Card,
+  EmployeeListRow,
+  EmptyState,
+  ExpandableSection,
+  PrimaryButton,
+  ProjectProgressRow,
+  ScreenContainer,
+  SegmentedControl,
+} from '@/components/ui/Primitives';
+import { DashboardHeader } from '@/components/dashboard/DashboardHeader';
+import { useTheme } from '@/hooks/useTheme';
+import { useFeedback } from '@/components/ui/FeedbackProvider';
+import { useAppStore } from '@/stores/useAppStore';
+import { getVisibleEmployees, getVisibleTeams } from '@/permissions/rbac';
+import { computeTeamWorkloads } from '@/features/analytics/analyticsEngine';
+import { calculateEmployeeWorkload } from '@/features/workload/workloadEngine';
+import { ICON_SIZES, RADII, SPACING, TYPOGRAPHY } from '@/theme/tokens';
+
+export function TeamsDirectoryView() {
+  const { colors } = useTheme();
+  const { showToast } = useFeedback();
+  const activeUserId = useAppStore((s) => s.activeUserId);
+  const employees = useAppStore((s) => s.employees);
+  const teams = useAppStore((s) => s.teams);
+  const tasks = useAppStore((s) => s.tasks);
+  const createTeam = useAppStore((s) => s.createTeam);
+
+  const actor = employees.find((e) => e.id === activeUserId);
+  const [tab, setTab] = useState<'teams' | 'directory' | 'hierarchy'>('teams');
+  const [search, setSearch] = useState('');
+  const [createModalVisible, setCreateModalVisible] = useState(false);
+  const [newTeamName, setNewTeamName] = useState('');
+  const [newTeamCode, setNewTeamCode] = useState('');
+  const [newTeamDept, setNewTeamDept] = useState('Engineering');
+  const [selectedLeadId, setSelectedLeadId] = useState(
+    () => employees.find((e) => e.role === 'team_lead')?.id ?? '',
+  );
+  const [selectedManagerId, setSelectedManagerId] = useState(
+    () => employees.find((e) => e.role === 'manager')?.id ?? '',
+  );
+  const [selectedMemberIds, setSelectedMemberIds] = useState<string[]>([]);
+
+  const visibleTeams = useMemo(() => (actor ? getVisibleTeams(actor, teams) : []), [actor, teams]);
+  const visibleEmployees = useMemo(
+    () => (actor ? getVisibleEmployees(actor, employees, teams) : []),
+    [actor, employees, teams],
+  );
+  const teamWorkloads = useMemo(
+    () => computeTeamWorkloads(visibleTeams, employees, tasks),
+    [visibleTeams, employees, tasks],
+  );
+
+  const filteredEmployees = useMemo(() => {
+    const q = search.trim().toLowerCase();
+    if (!q) return visibleEmployees;
+    return visibleEmployees.filter(
+      (e) =>
+        e.name.toLowerCase().includes(q) ||
+        e.title.toLowerCase().includes(q) ||
+        e.skills.some((s) => s.toLowerCase().includes(q)),
+    );
+  }, [visibleEmployees, search]);
+
+  const eligibleInitialMembers = useMemo(() => {
+    if (!actor) return [];
+    return employees.filter((e) => {
+      if (!e.isActive || e.role !== 'member' || e.id === selectedLeadId) return false;
+      if (actor.role === 'cto') return true;
+      return e.teamId === null || actor.managedTeamIds.includes(e.teamId);
+    });
+  }, [actor, employees, selectedLeadId]);
+
+  if (!actor) return null;
+
+  const canCreateTeam = actor.role === 'cto' || actor.role === 'manager';
+
+  const handleCreateTeam = () => {
+    const res = createTeam({
+      name: newTeamName,
+      code: newTeamCode,
+      description: 'Enterprise engineering team.',
+      department: newTeamDept,
+      managerId: actor.role === 'manager' ? actor.id : selectedManagerId || actor.id,
+      leadId: selectedLeadId || actor.id,
+      memberIds: selectedMemberIds,
+      color: '#5046E5',
+    });
+    if (!res.ok) {
+      showToast({ type: 'error', title: 'Unable to Create Team', message: res.error ?? 'Check required fields.' });
+      return;
+    }
+    showToast({
+      type: 'success',
+      title: 'Team Created',
+      message: `${newTeamName} created with ${selectedMemberIds.length} member(s).`,
+    });
+    setCreateModalVisible(false);
+    setNewTeamName('');
+    setNewTeamCode('');
+    setSelectedMemberIds([]);
+  };
+
+  return (
+    <ScreenContainer>
+      <DashboardHeader
+        title="Organization"
+        subtitle={
+          actor.role === 'team_lead' || actor.role === 'member'
+            ? 'Scoped to your team'
+            : `${visibleTeams.length} Teams • ${visibleEmployees.length} People`
+        }
+        showCreate={false}
+      />
+
+      <SegmentedControl
+        value={tab}
+        onChange={setTab}
+        options={[
+          { value: 'teams', label: 'Teams' },
+          { value: 'directory', label: 'People' },
+          { value: 'hierarchy', label: 'Hierarchy' },
+        ]}
+      />
+
+      {tab === 'teams' ? (
+        <View style={{ marginTop: SPACING.xl, gap: SPACING.lg }}>
+          {canCreateTeam ? (
+            <PrimaryButton
+              title="Create New Team"
+              variant="secondary"
+              icon={<Plus size={16} color={colors.primary} />}
+              onPress={() => setCreateModalVisible(true)}
+            />
+          ) : null}
+
+          {teamWorkloads.length === 0 ? (
+            <EmptyState
+              icon={<Users size={22} color={colors.primary} />}
+              title="No Teams Assigned"
+              description="You are not currently assigned to an engineering team."
+            />
+          ) : (
+            <Card noPadding>
+              {teamWorkloads.map(({ team, memberCount, avgUtilizationPct, activeTasksCount }, idx, arr) => {
+                const lead = employees.find((e) => e.id === team.leadId);
+                return (
+                  <ProjectProgressRow
+                    key={team.id}
+                    name={team.name}
+                    meta={`Lead: ${lead?.name ?? 'Unassigned'} • ${memberCount} members • ${activeTasksCount} active`}
+                    percentage={avgUtilizationPct}
+                    color={avgUtilizationPct > 95 ? colors.error : colors.primary}
+                    showDivider={idx < arr.length - 1}
+                    onPress={() => router.push(`/team/${team.id}` as never)}
+                  />
+                );
+              })}
+            </Card>
+          )}
+        </View>
+      ) : null}
+
+      {tab === 'directory' ? (
+        <View style={{ marginTop: SPACING.xl, gap: SPACING.md }}>
+          <View style={[styles.searchBox, { backgroundColor: colors.surface, borderColor: colors.border }]}>
+            <Search size={ICON_SIZES.sm} color={colors.textMuted} />
+            <TextInput
+              value={search}
+              onChangeText={setSearch}
+              placeholder="Search people or skills..."
+              placeholderTextColor={colors.textMuted}
+              style={[styles.searchInput, { color: colors.text }]}
+            />
+          </View>
+
+          <Card noPadding>
+            {filteredEmployees.map((emp, idx) => {
+              const workload = calculateEmployeeWorkload(emp, tasks);
+              return (
+                <EmployeeListRow
+                  key={emp.id}
+                  employee={emp}
+                  subtitle={`${emp.title} • ${workload.utilizationPct}% utilized`}
+                  onPress={() => router.push(`/employee/${emp.id}` as never)}
+                  showDivider={idx < filteredEmployees.length - 1}
+                />
+              );
+            })}
+          </Card>
+        </View>
+      ) : null}
+
+      {tab === 'hierarchy' ? (
+        <View style={{ marginTop: SPACING.xl, gap: SPACING.md }}>
+          {visibleEmployees
+            .filter((e) => e.role === 'cto' || e.role === 'manager')
+            .map((leader) => {
+              const directReports = visibleEmployees.filter((r) => r.managerId === leader.id);
+              return (
+                <ExpandableSection
+                  key={leader.id}
+                  title={leader.name}
+                  subtitle={`${leader.title} • ${directReports.length} direct reports`}
+                  defaultExpanded={leader.role === 'cto'}>
+                  <View style={{ marginHorizontal: -SPACING.lg, marginVertical: -SPACING.lg }}>
+                    {directReports.map((rep, idx) => (
+                      <EmployeeListRow
+                        key={rep.id}
+                        employee={rep}
+                        onPress={() => router.push(`/employee/${rep.id}` as never)}
+                        showDivider={idx < directReports.length - 1}
+                      />
+                    ))}
+                  </View>
+                </ExpandableSection>
+              );
+            })}
+          {actor.role === 'team_lead' || actor.role === 'member' ? (
+            <Card>
+              <Text style={[TYPOGRAPHY.cardHeading, { color: colors.text }]}>Team Reporting Line</Text>
+              <Text style={[TYPOGRAPHY.caption, { color: colors.textSecondary, marginTop: 4 }]}>
+                Access is scoped to your team. Unrelated teams are isolated by RBAC.
+              </Text>
+            </Card>
+          ) : null}
+        </View>
+      ) : null}
+
+      <Modal visible={createModalVisible} transparent animationType="fade" onRequestClose={() => setCreateModalVisible(false)}>
+        <View style={[styles.modalOverlay, { backgroundColor: colors.overlay }]}>
+          <Card style={styles.modalCard}>
+            <Text style={[TYPOGRAPHY.sectionHeading, { color: colors.text, marginBottom: SPACING.md }]}>
+              Create Engineering Team
+            </Text>
+            <TextInput
+              value={newTeamName}
+              onChangeText={setNewTeamName}
+              placeholder="Team Name (e.g. Data Platform)"
+              placeholderTextColor={colors.textMuted}
+              style={[styles.modalInput, { color: colors.text, borderColor: colors.border, backgroundColor: colors.elevatedSurface }]}
+            />
+            <TextInput
+              value={newTeamCode}
+              onChangeText={setNewTeamCode}
+              placeholder="Code (e.g. DATA)"
+              placeholderTextColor={colors.textMuted}
+              style={[styles.modalInput, { color: colors.text, borderColor: colors.border, backgroundColor: colors.elevatedSurface }]}
+            />
+            <TextInput
+              value={newTeamDept}
+              onChangeText={setNewTeamDept}
+              placeholder="Department"
+              placeholderTextColor={colors.textMuted}
+              style={[styles.modalInput, { color: colors.text, borderColor: colors.border, backgroundColor: colors.elevatedSurface }]}
+            />
+            {actor.role === 'cto' ? (
+              <>
+                <Text style={[TYPOGRAPHY.captionMedium, { color: colors.textSecondary, marginTop: 4 }]}>Manager</Text>
+                <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={{ gap: 6 }}>
+                  {employees
+                    .filter((e) => e.role === 'manager')
+                    .map((mgr) => {
+                      const active = mgr.id === selectedManagerId;
+                      return (
+                        <Pressable
+                          key={mgr.id}
+                          onPress={() => setSelectedManagerId(mgr.id)}
+                          style={{
+                            paddingHorizontal: 10,
+                            paddingVertical: 6,
+                            borderRadius: 999,
+                            borderWidth: 1,
+                            borderColor: active ? colors.primary : colors.border,
+                            backgroundColor: active ? colors.primarySoft : colors.elevatedSurface,
+                          }}>
+                          <Text style={[TYPOGRAPHY.micro, { color: active ? colors.primary : colors.text }]}>{mgr.name}</Text>
+                        </Pressable>
+                      );
+                    })}
+                </ScrollView>
+              </>
+            ) : null}
+            <Text style={[TYPOGRAPHY.captionMedium, { color: colors.textSecondary, marginTop: 4 }]}>Team Lead</Text>
+            <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={{ gap: 6 }}>
+              {employees
+                .filter((e) => e.role === 'team_lead')
+                .map((lead) => {
+                  const active = lead.id === selectedLeadId;
+                  return (
+                    <Pressable
+                      key={lead.id}
+                      onPress={() => setSelectedLeadId(lead.id)}
+                      style={{
+                        paddingHorizontal: 10,
+                        paddingVertical: 6,
+                        borderRadius: 999,
+                        borderWidth: 1,
+                        borderColor: active ? colors.primary : colors.border,
+                        backgroundColor: active ? colors.primarySoft : colors.elevatedSurface,
+                      }}>
+                      <Text style={[TYPOGRAPHY.micro, { color: active ? colors.primary : colors.text }]}>{lead.name}</Text>
+                    </Pressable>
+                  );
+                })}
+            </ScrollView>
+            <Text style={[TYPOGRAPHY.captionMedium, { color: colors.textSecondary, marginTop: 4 }]}>
+              Initial Members ({selectedMemberIds.length} selected)
+            </Text>
+            <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={{ gap: 6 }}>
+              {eligibleInitialMembers.map((mem) => {
+                const active = selectedMemberIds.includes(mem.id);
+                return (
+                  <Pressable
+                    key={mem.id}
+                    onPress={() =>
+                      setSelectedMemberIds((prev) =>
+                        prev.includes(mem.id) ? prev.filter((id) => id !== mem.id) : [...prev, mem.id],
+                      )
+                    }
+                    style={{
+                      paddingHorizontal: 10,
+                      paddingVertical: 6,
+                      borderRadius: 999,
+                      borderWidth: 1,
+                      borderColor: active ? colors.primary : colors.border,
+                      backgroundColor: active ? colors.primarySoft : colors.elevatedSurface,
+                    }}>
+                    <Text style={[TYPOGRAPHY.micro, { color: active ? colors.primary : colors.text }]}>{mem.name}</Text>
+                  </Pressable>
+                );
+              })}
+            </ScrollView>
+            <View style={{ flexDirection: 'row', gap: 8, marginTop: SPACING.md }}>
+              <PrimaryButton title="Cancel" variant="secondary" onPress={() => setCreateModalVisible(false)} style={{ flex: 1 }} />
+              <PrimaryButton title="Create" onPress={handleCreateTeam} style={{ flex: 1 }} />
+            </View>
+          </Card>
+        </View>
+      </Modal>
+    </ScreenContainer>
+  );
+}
+
+const styles = StyleSheet.create({
+  searchBox: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    borderWidth: 1,
+    borderRadius: RADII.md,
+    paddingHorizontal: SPACING.md,
+    minHeight: 44,
+    gap: 8,
+  },
+  searchInput: { flex: 1, fontSize: 14, paddingVertical: 8 },
+  modalOverlay: { flex: 1, justifyContent: 'center', padding: SPACING.screen },
+  modalCard: { width: '100%', maxWidth: 420, alignSelf: 'center', gap: 10 },
+  modalInput: { borderWidth: 1, borderRadius: RADII.sm, padding: 10, fontSize: 14 },
+});

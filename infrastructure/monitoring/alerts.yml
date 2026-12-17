@@ -1,0 +1,18 @@
+groups:
+  - name: workpulse-intranet-alerts
+    rules:
+      - alert: WorkPulseApiDown
+        expr: probe_success{job="workpulse-api"} == 0
+        for: 1m
+        labels:
+          severity: critical
+        annotations:
+          summary: "WorkPulse NestJS API is unreachable on internal network"
+
+      - alert: WorkPulseDatabaseUnhealthy
+        expr: probe_success{job="workpulse-network-verify"} == 0
+        for: 1m
+        labels:
+          severity: critical
+        annotations:
+          summary: "WorkPulse PostgreSQL readiness check failed"

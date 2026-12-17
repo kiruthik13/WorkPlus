@@ -1,0 +1,726 @@
+import {
+  BadRequestException,
+  ConflictException,
+  ForbiddenException,
+  Injectable,
+  NotFoundException,
+  ServiceUnavailableException,
+} from '@nestjs/common';
+import { ConfigService } from '@nestjs/config';
+import { createClient, SupabaseClient } from '@supabase/supabase-js';
+import { DatabaseService } from '../../database/database.service';
+import { AuthenticatedActor, ROLE_RANK, Role } from '../../common/types/domain.types';
+import { AuditService } from '../audit/audit.service';
+import {
+  DeactivateEmployeeDto,
+  ProvisionEmployeeDto,
+  RoleChangeDto,
+  UpdateEmployeeDto,
+} from './dto/users.dto';
+
+@Injectable()
+export class UsersService {
+  private readonly adminSupabase: SupabaseClient | null;
+
+  constructor(
+    private readonly db: DatabaseService,
+    private readonly configService: ConfigService,
+    private readonly audit: AuditService,
+  ) {
+    const url = this.configService.get<string>('supabaseUrl');
+    const serviceKey = this.configService.get<string>('supabaseServiceRoleKey');
+    this.adminSupabase =
+      url && serviceKey
+        ? createClient(url, serviceKey, {
+            auth: { persistSession: false, autoRefreshToken: false },
+          })
+        : null;
+  }
+
+  private ensureAdminAuth(): SupabaseClient {
+    if (!this.adminSupabase) {
+      throw new ServiceUnavailableException(
+        'Supabase Admin Auth client is not configured.',
+      );
+    }
+    return this.adminSupabase;
+  }
+
+  async listAuthorized(actor: AuthenticatedActor) {
+    return this.db.withActorTransaction(actor, async (client) => {
+      const res = await client.query(
+        `SELECT p.id, p.employee_code, p.name, p.email, p.role, p.title, p.avatar_color,
+                p.manager_id, p.weekly_capacity_minutes, p.planned_leave_minutes,
+                p.availability, p.experience_years, p.joined_at, p.is_active,
+                p.deactivated_reason, p.deactivated_at,
+                (SELECT tm.team_id FROM team_memberships tm WHERE tm.employee_id = p.id AND tm.left_at IS NULL LIMIT 1) AS team_id,
+                COALESCE(ARRAY(SELECT es.skill FROM employee_skills es WHERE es.employee_id = p.id ORDER BY es.skill), '{}') AS skills
+         FROM profiles p
+         WHERE p.organization_id = $1
+         ORDER BY p.role, p.name`,
+        [actor.organizationId],
+      );
+      return res.rows;
+    });
+  }
+
+  async getById(actor: AuthenticatedActor, id: string) {
+    return this.db.withActorTransaction(actor, async (client) => {
+      const res = await client.query(
+        `SELECT p.id, p.employee_code, p.name, p.email, p.role, p.title, p.avatar_color,
+                p.manager_id, p.weekly_capacity_minutes, p.planned_leave_minutes,
+                p.availability, p.experience_years, p.joined_at, p.is_active,
+                p.deactivated_reason, p.deactivated_at,
+                (SELECT tm.team_id FROM team_memberships tm WHERE tm.employee_id = p.id AND tm.left_at IS NULL LIMIT 1) AS team_id,
+                COALESCE(ARRAY(SELECT es.skill FROM employee_skills es WHERE es.employee_id = p.id ORDER BY es.skill), '{}') AS skills
+         FROM profiles p
+         WHERE p.id = $1 AND p.organization_id = $2`,
+        [id, actor.organizationId],
+      );
+      if (res.rowCount === 0) {
+        throw new NotFoundException('Employee not found or not accessible.');
+      }
+      return res.rows[0];
+    });
+  }
+
+  async provisionEmployee(actor: AuthenticatedActor, dto: ProvisionEmployeeDto) {
+    if (actor.role !== 'cto' && actor.role !== 'manager') {
+      throw new ForbiddenException('Only CTO or Managers can provision employees.');
+    }
+    if (actor.role === 'cto' && dto.role !== 'manager') {
+      throw new ForbiddenException(
+        'CTO can only provision Manager accounts; delegate Team Lead and Member onboarding to Managers.',
+      );
+    }
+    if (actor.role === 'manager' && dto.role !== 'team_lead' && dto.role !== 'member') {
+      throw new ForbiddenException(
+        'Managers can only provision Team Lead or Team Member accounts.',
+      );
+    }
+
+    const email = dto.email.trim().toLowerCase();
+    const code = dto.employeeCode.trim();
+    if (!/^[0-9]{8}$/.test(code)) {
+      throw new BadRequestException('Work ID must contain exactly 8 digits.');
+    }
+
+    if (process.env.NODE_ENV === 'production' && !dto.initialPassword) {
+      throw new BadRequestException(
+        'Explicit initialPassword is required in production environments.',
+      );
+    }
+
+    const adminAuth = this.ensureAdminAuth();
+
+    // Check existing profile for idempotency or conflict
+    const existing = await this.db.withActorTransaction(actor, async (client) => {
+      const q = await client.query<{
+        id: string;
+        email: string;
+        employee_code: string;
+        auth_user_id: string | null;
+      }>(
+        `SELECT id, email, employee_code, auth_user_id
+         FROM profiles
+         WHERE organization_id = $1 AND (lower(email) = $2 OR upper(employee_code) = $3)
+         LIMIT 1`,
+        [actor.organizationId, email, code],
+      );
+      return q.rows[0] ?? null;
+    });
+
+    if (existing && existing.auth_user_id) {
+      throw new ConflictException(
+        'An employee with this email or employeeCode is already provisioned.',
+      );
+    }
+
+    // Create or reuse Supabase Auth user (never delete existing Auth user on retry/failure)
+    const { data: listed } = await adminAuth.auth.admin.listUsers({
+      page: 1,
+      perPage: 200,
+    });
+    let authUser = listed?.users?.find(
+      (u) => String(u.email).toLowerCase() === email,
+    );
+
+    if (!authUser) {
+      const password = dto.initialPassword ?? code;
+      const { data: created, error: createErr } =
+        await adminAuth.auth.admin.createUser({
+          email,
+          password,
+          email_confirm: true,
+          user_metadata: { name: dto.name.trim(), workpulse_role: dto.role },
+        });
+      if (createErr || !created.user) {
+        throw new ServiceUnavailableException(
+          `Supabase Auth provisioning failed: ${createErr?.message ?? 'unknown error'}`,
+        );
+      }
+      authUser = created.user;
+    }
+
+    // Transactionally insert or reconcile profile, skills, team membership, and audit log
+    return this.db.withActorTransaction(actor, async (client) => {
+      let teamLeadId: string | null = null;
+      if (dto.teamId) {
+        const teamRes = await client.query<{ manager_id: string; lead_id: string | null }>(
+          `SELECT manager_id, lead_id FROM teams WHERE id = $1 AND organization_id = $2`,
+          [dto.teamId, actor.organizationId],
+        );
+        const team = teamRes.rows[0];
+        if (!team) {
+          throw new BadRequestException('Selected team does not exist.');
+        }
+        if (actor.role === 'manager' && team.manager_id !== actor.profileId) {
+          throw new ForbiddenException(
+            'Managers cannot provision employees into unrelated teams.',
+          );
+        }
+        teamLeadId = team.lead_id;
+      }
+
+      let effectiveManagerId: string | null = dto.managerId ?? null;
+      if (actor.role === 'cto') {
+        if (dto.managerId && dto.managerId !== actor.profileId) {
+          throw new ForbiddenException('Managers provisioned by CTO must report to the CTO.');
+        }
+        effectiveManagerId = actor.profileId;
+      } else if (actor.role === 'manager') {
+        if (dto.role === 'team_lead') {
+          if (dto.managerId && dto.managerId !== actor.profileId) {
+            throw new ForbiddenException(
+              'Team Leads provisioned by a Manager must report to that Manager.',
+            );
+          }
+          effectiveManagerId = actor.profileId;
+        } else {
+          if (dto.managerId) {
+            const mgrRes = await client.query<{
+              role: Role;
+              is_active: boolean;
+              manager_id: string | null;
+            }>(
+              `SELECT role, is_active, manager_id FROM profiles WHERE id = $1 AND organization_id = $2`,
+              [dto.managerId, actor.organizationId],
+            );
+            const mgr = mgrRes.rows[0];
+            if (!mgr || !mgr.is_active || ROLE_RANK[mgr.role] <= ROLE_RANK[dto.role]) {
+              throw new BadRequestException(
+                'Reporting superior must be an active employee with higher rank.',
+              );
+            }
+            if (dto.managerId !== actor.profileId && mgr.manager_id !== actor.profileId) {
+              throw new ForbiddenException(
+                'Managers cannot assign reporting lines outside their own hierarchy.',
+              );
+            }
+            effectiveManagerId = dto.managerId;
+          } else {
+            effectiveManagerId = teamLeadId ?? actor.profileId;
+          }
+        }
+      }
+
+      let profileId: string;
+      if (existing) {
+        // Reconcile partially provisioned profile
+        const upd = await client.query<{ id: string }>(
+          `UPDATE profiles SET auth_user_id = $1 WHERE id = $2 RETURNING id`,
+          [authUser!.id, existing.id],
+        );
+        profileId = upd.rows[0].id;
+      } else {
+        try {
+          const ins = await client.query<{ id: string }>(
+            `INSERT INTO profiles (
+               auth_user_id, organization_id, employee_code, name, email, role, title,
+               manager_id, weekly_capacity_minutes, experience_years, is_active
+             ) VALUES ($1, $2, $3, $4, $5, $6::workpulse_role, $7, $8, $9, $10, true)
+             RETURNING id`,
+            [
+              authUser!.id,
+              actor.organizationId,
+              code,
+              dto.name.trim(),
+              email,
+              dto.role,
+              dto.title.trim(),
+              effectiveManagerId,
+              dto.weeklyCapacityMinutes ?? 2400,
+              dto.experienceYears ?? 1.0,
+            ],
+          );
+          profileId = ins.rows[0].id;
+        } catch (err: unknown) {
+          const pgCode = (err as { code?: string })?.code;
+          if (pgCode === '23505') {
+            throw new ConflictException(
+              'An employee with this email or Work ID is already provisioned.',
+            );
+          }
+          throw err;
+        }
+      }
+
+      if (dto.skills?.length) {
+        for (const skill of dto.skills) {
+          const clean = skill.trim();
+          if (!clean) continue;
+          await client.query(
+            `INSERT INTO employee_skills (organization_id, employee_id, skill)
+             VALUES ($1, $2, $3) ON CONFLICT DO NOTHING`,
+            [actor.organizationId, profileId, clean],
+          );
+        }
+      }
+
+      if (dto.teamId && dto.role === 'member') {
+        await client.query(
+          `INSERT INTO team_memberships (organization_id, team_id, employee_id)
+           VALUES ($1, $2, $3)
+           ON CONFLICT DO NOTHING`,
+          [actor.organizationId, dto.teamId, profileId],
+        );
+      }
+
+      await this.audit.record(client, {
+        organizationId: actor.organizationId,
+        actorId: actor.profileId,
+        action: existing ? 'EMPLOYEE_PROVISION_RECONCILED' : 'EMPLOYEE_PROVISIONED',
+        entityType: 'profile',
+        entityId: profileId,
+        metadata: { employeeCode: code, email, role: dto.role, teamId: dto.teamId ?? null },
+      });
+
+      return {
+        id: profileId,
+        authUserId: authUser!.id,
+        employeeCode: code,
+        email,
+        role: dto.role,
+        isActive: true,
+      };
+    });
+  }
+
+  async updateEmployee(
+    actor: AuthenticatedActor,
+    targetId: string,
+    dto: UpdateEmployeeDto,
+  ) {
+    const isSelf = actor.profileId === targetId;
+    if (actor.role !== 'cto' && actor.role !== 'manager' && !isSelf) {
+      throw new ForbiddenException('Not authorized to update this employee.');
+    }
+
+    if (
+      isSelf &&
+      actor.role !== 'cto' &&
+      (dto.name !== undefined ||
+        dto.title !== undefined ||
+        dto.employeeCode !== undefined ||
+        dto.weeklyCapacityMinutes !== undefined ||
+        dto.plannedLeaveMinutes !== undefined)
+    ) {
+      throw new ForbiddenException(
+        'Employees can only update their own availability and skills.',
+      );
+    }
+
+    const nextCode = dto.employeeCode !== undefined ? dto.employeeCode.trim() : null;
+    if (nextCode !== null && !/^[0-9]{8}$/.test(nextCode)) {
+      throw new BadRequestException('Work ID must contain exactly 8 digits.');
+    }
+
+    return this.db.withActorTransaction(actor, async (client) => {
+      if (actor.role === 'manager' && !isSelf) {
+        const scopeRes = await client.query<{ id: string }>(
+          `SELECT p.id
+           FROM profiles p
+           LEFT JOIN team_memberships tm ON tm.employee_id = p.id AND tm.left_at IS NULL
+           LEFT JOIN teams t ON t.id = tm.team_id
+           WHERE p.id = $1
+             AND p.organization_id = $2
+             AND (
+               p.manager_id = $3
+               OR t.manager_id = $3
+               OR p.manager_id IN (SELECT id FROM profiles WHERE manager_id = $3 AND organization_id = $2)
+             )
+           LIMIT 1`,
+          [targetId, actor.organizationId, actor.profileId],
+        );
+        if (scopeRes.rowCount === 0) {
+          throw new ForbiddenException(
+            'Managers can only update employees within their own hierarchy.',
+          );
+        }
+      }
+
+      if (nextCode !== null) {
+        const dup = await client.query<{ id: string }>(
+          `SELECT id FROM profiles
+           WHERE organization_id = $1 AND employee_code = $2 AND id <> $3
+           LIMIT 1`,
+          [actor.organizationId, nextCode, targetId],
+        );
+        if ((dup.rowCount ?? 0) > 0) {
+          throw new ConflictException('Work ID is already assigned to another employee.');
+        }
+      }
+
+      const res = await client.query(
+        `UPDATE profiles
+         SET name = COALESCE($1, name),
+             title = COALESCE($2, title),
+             availability = COALESCE($3::employee_availability, availability),
+             weekly_capacity_minutes = COALESCE($4, weekly_capacity_minutes),
+             planned_leave_minutes = COALESCE($5, planned_leave_minutes),
+             employee_code = COALESCE($6, employee_code),
+             updated_at = now()
+         WHERE id = $7 AND organization_id = $8
+         RETURNING id, employee_code, name, title, availability, weekly_capacity_minutes, planned_leave_minutes`,
+        [
+          dto.name?.trim() ?? null,
+          dto.title?.trim() ?? null,
+          dto.availability ?? null,
+          dto.weeklyCapacityMinutes ?? null,
+          dto.plannedLeaveMinutes ?? null,
+          nextCode,
+          targetId,
+          actor.organizationId,
+        ],
+      );
+
+      if (res.rowCount === 0) {
+        throw new NotFoundException('Employee not found.');
+      }
+
+      if (dto.skills) {
+        await client.query(`DELETE FROM employee_skills WHERE employee_id = $1`, [
+          targetId,
+        ]);
+        for (const skill of dto.skills) {
+          const clean = skill.trim();
+          if (!clean) continue;
+          await client.query(
+            `INSERT INTO employee_skills (organization_id, employee_id, skill)
+             VALUES ($1, $2, $3) ON CONFLICT DO NOTHING`,
+            [actor.organizationId, targetId, clean],
+          );
+        }
+      }
+
+      await this.audit.record(client, {
+        organizationId: actor.organizationId,
+        actorId: actor.profileId,
+        action: 'EMPLOYEE_UPDATED',
+        entityType: 'profile',
+        entityId: targetId,
+        metadata: { ...dto },
+      });
+
+      return res.rows[0];
+    });
+  }
+
+  async updateAvailability(
+    actor: AuthenticatedActor,
+    targetId: string,
+    availability: string,
+  ) {
+    return this.updateEmployee(actor, targetId, { availability });
+  }
+
+  async previewRoleOrDeactivationImpact(
+    actor: AuthenticatedActor,
+    targetId: string,
+  ) {
+    if (actor.role !== 'cto' && actor.role !== 'manager') {
+      throw new ForbiddenException('Insufficient permissions for impact preview.');
+    }
+
+    return this.db.withActorTransaction(actor, async (client) => {
+      const [tasksOwned, tasksAssigned, pendingReviews, directReports, ledTeams, activeSessions] =
+        await Promise.all([
+          client.query<{ c: string }>(
+            `SELECT COUNT(*)::text AS c FROM tasks WHERE owner_id = $1 AND status NOT IN ('completed','cancelled') AND is_archived = false`,
+            [targetId],
+          ),
+          client.query<{ c: string }>(
+            `SELECT COUNT(*)::text AS c FROM tasks WHERE assignee_id = $1 AND status NOT IN ('completed','cancelled') AND is_archived = false`,
+            [targetId],
+          ),
+          client.query<{ c: string }>(
+            `SELECT COUNT(*)::text AS c FROM tasks WHERE owner_id = $1 AND status = 'in_review' AND is_archived = false`,
+            [targetId],
+          ),
+          client.query<{ c: string }>(
+            `SELECT COUNT(*)::text AS c FROM profiles WHERE manager_id = $1 AND is_active = true`,
+            [targetId],
+          ),
+          client.query<{ c: string }>(
+            `SELECT COUNT(*)::text AS c FROM teams WHERE lead_id = $1 OR manager_id = $1`,
+            [targetId],
+          ),
+          client.query<{ c: string }>(
+            `SELECT COUNT(*)::text AS c FROM work_sessions WHERE employee_id = $1 AND status IN ('active','paused')`,
+            [targetId],
+          ),
+        ]);
+
+      return {
+        employeeId: targetId,
+        ownedActiveTasks: Number(tasksOwned.rows[0].c),
+        assignedActiveTasks: Number(tasksAssigned.rows[0].c),
+        pendingReviews: Number(pendingReviews.rows[0].c),
+        directReports: Number(directReports.rows[0].c),
+        ledOrManagedTeams: Number(ledTeams.rows[0].c),
+        activeWorkSessions: Number(activeSessions.rows[0].c),
+      };
+    });
+  }
+
+  async changeRole(
+    actor: AuthenticatedActor,
+    targetId: string,
+    dto: RoleChangeDto,
+  ) {
+    if (actor.role !== 'cto') {
+      throw new ForbiddenException('Only the CTO can change employee roles.');
+    }
+
+    return this.db.withActorTransaction(actor, async (client) => {
+      const targetRes = await client.query<{ role: Role; is_active: boolean }>(
+        `SELECT role, is_active FROM profiles WHERE id = $1 AND organization_id = $2 FOR UPDATE`,
+        [targetId, actor.organizationId],
+      );
+      const target = targetRes.rows[0];
+      if (!target) throw new NotFoundException('Employee not found.');
+
+      if (dto.newRole === 'cto' && target.role !== 'cto') {
+        throw new ForbiddenException(
+          'Cannot promote or create CTO accounts through role change.',
+        );
+      }
+
+      if (target.role === 'cto' && dto.newRole !== 'cto') {
+        const ctoCount = await client.query<{ c: string }>(
+          `SELECT COUNT(*)::text AS c FROM profiles WHERE organization_id = $1 AND role = 'cto' AND is_active = true`,
+          [actor.organizationId],
+        );
+        if (Number(ctoCount.rows[0].c) <= 1) {
+          throw new BadRequestException('Cannot remove the last active CTO.');
+        }
+      }
+
+      if (target.role === 'team_lead' && dto.newRole !== 'team_lead') {
+        const led = await client.query<{ c: string }>(
+          `SELECT COUNT(*)::text AS c FROM teams WHERE lead_id = $1`,
+          [targetId],
+        );
+        if (Number(led.rows[0].c) > 0) {
+          throw new BadRequestException(
+            'Reassign Team Lead ownership before changing this employee role.',
+          );
+        }
+      }
+
+      const updated = await client.query(
+        `UPDATE profiles
+         SET role = $1::workpulse_role,
+             manager_id = COALESCE($2, manager_id),
+             updated_at = now()
+         WHERE id = $3
+         RETURNING id, role, manager_id`,
+        [dto.newRole, dto.newManagerId ?? null, targetId],
+      );
+
+      await this.audit.record(client, {
+        organizationId: actor.organizationId,
+        actorId: actor.profileId,
+        action: 'EMPLOYEE_ROLE_CHANGED',
+        entityType: 'profile',
+        entityId: targetId,
+        metadata: {
+          fromRole: target.role,
+          toRole: dto.newRole,
+          reason: dto.reason,
+        },
+      });
+
+      return updated.rows[0];
+    });
+  }
+
+  async deactivateEmployee(
+    actor: AuthenticatedActor,
+    targetId: string,
+    dto: DeactivateEmployeeDto,
+  ) {
+    if (actor.role !== 'cto') {
+      throw new ForbiddenException('Only the CTO can deactivate employee accounts.');
+    }
+
+    const result = await this.db.withActorTransaction(actor, async (client) => {
+      const targetRes = await client.query<{
+        role: Role;
+        is_active: boolean;
+        auth_user_id: string | null;
+      }>(
+        `SELECT role, is_active, auth_user_id FROM profiles WHERE id = $1 AND organization_id = $2 FOR UPDATE`,
+        [targetId, actor.organizationId],
+      );
+      const target = targetRes.rows[0];
+      if (!target) throw new NotFoundException('Employee not found.');
+
+      if (target.role === 'cto') {
+        const ctoCount = await client.query<{ c: string }>(
+          `SELECT COUNT(*)::text AS c FROM profiles WHERE organization_id = $1 AND role = 'cto' AND is_active = true`,
+          [actor.organizationId],
+        );
+        if (Number(ctoCount.rows[0].c) <= 1) {
+          throw new BadRequestException('Cannot deactivate the last active CTO.');
+        }
+      }
+
+      await client.query(
+        `UPDATE profiles
+         SET is_active = false,
+             deactivated_reason = $1,
+             deactivated_at = now(),
+             updated_at = now()
+         WHERE id = $2`,
+        [dto.reason.trim(), targetId],
+      );
+
+      await this.audit.record(client, {
+        organizationId: actor.organizationId,
+        actorId: actor.profileId,
+        action: 'EMPLOYEE_DEACTIVATED',
+        entityType: 'profile',
+        entityId: targetId,
+        metadata: { reason: dto.reason.trim() },
+      });
+
+      return { id: targetId, isActive: false, authUserId: target.auth_user_id };
+    });
+
+    if (result.authUserId && this.adminSupabase) {
+      await this.adminSupabase.auth.admin.updateUserById(result.authUserId, {
+        ban_duration: '876000h',
+      });
+    }
+
+    return { id: result.id, isActive: false };
+  }
+
+  async activateEmployee(actor: AuthenticatedActor, targetId: string) {
+    if (actor.role !== 'cto') {
+      throw new ForbiddenException('Only the CTO can activate employee accounts.');
+    }
+
+    const result = await this.db.withActorTransaction(actor, async (client) => {
+      const res = await client.query<{ id: string; auth_user_id: string | null }>(
+        `UPDATE profiles
+         SET is_active = true,
+             deactivated_reason = NULL,
+             deactivated_at = NULL,
+             updated_at = now()
+         WHERE id = $1 AND organization_id = $2
+         RETURNING id, auth_user_id`,
+        [targetId, actor.organizationId],
+      );
+      if (res.rowCount === 0) throw new NotFoundException('Employee not found.');
+
+      await this.audit.record(client, {
+        organizationId: actor.organizationId,
+        actorId: actor.profileId,
+        action: 'EMPLOYEE_ACTIVATED',
+        entityType: 'profile',
+        entityId: targetId,
+      });
+
+      return res.rows[0];
+    });
+
+    if (result.auth_user_id && this.adminSupabase) {
+      await this.adminSupabase.auth.admin.updateUserById(result.auth_user_id, {
+        ban_duration: 'none',
+      });
+    }
+
+    return { id: result.id, isActive: true };
+  }
+
+  async revokeSessions(actor: AuthenticatedActor, targetId: string) {
+    if (actor.role !== 'cto' && actor.profileId !== targetId) {
+      throw new ForbiddenException('Not authorized to revoke sessions.');
+    }
+
+    const target = await this.db.withActorTransaction(actor, async (client) => {
+      const res = await client.query<{ id: string; auth_user_id: string | null }>(
+        `SELECT id, auth_user_id FROM profiles WHERE id = $1 AND organization_id = $2`,
+        [targetId, actor.organizationId],
+      );
+      if (res.rowCount === 0) throw new NotFoundException('Employee not found.');
+
+      await this.audit.record(client, {
+        organizationId: actor.organizationId,
+        actorId: actor.profileId,
+        action: 'SESSIONS_REVOKED',
+        entityType: 'profile',
+        entityId: targetId,
+      });
+      return res.rows[0];
+    });
+
+    if (target.auth_user_id && this.adminSupabase) {
+      await this.adminSupabase.auth.admin.signOut(target.auth_user_id, 'global').catch(() => {});
+    }
+
+    return { revoked: true, employeeId: targetId };
+  }
+
+  async initiateRecovery(actor: AuthenticatedActor, targetId: string) {
+    if (actor.role !== 'cto') {
+      throw new ForbiddenException('Only the CTO can initiate account recovery.');
+    }
+    const adminAuth = this.ensureAdminAuth();
+
+    const target = await this.db.withActorTransaction(actor, async (client) => {
+      const res = await client.query<{ id: string; email: string }>(
+        `SELECT id, email FROM profiles WHERE id = $1 AND organization_id = $2`,
+        [targetId, actor.organizationId],
+      );
+      if (res.rowCount === 0) throw new NotFoundException('Employee not found.');
+
+      await this.audit.record(client, {
+        organizationId: actor.organizationId,
+        actorId: actor.profileId,
+        action: 'ACCOUNT_RECOVERY_INITIATED',
+        entityType: 'profile',
+        entityId: targetId,
+      });
+      return res.rows[0];
+    });
+
+    const { data, error } = await adminAuth.auth.admin.generateLink({
+      type: 'recovery',
+      email: target.email,
+    });
+    if (error) {
+      throw new ServiceUnavailableException(`Recovery failed: ${error.message}`);
+    }
+
+    // Never return raw secret action_link in logs; return metadata confirmation
+    return {
+      initiated: true,
+      employeeId: target.id,
+      email: target.email,
+      hasRecoveryToken: Boolean(data?.properties?.hashed_token),
+    };
+  }
+}
