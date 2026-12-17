@@ -304,7 +304,11 @@ export function TaskCreateFormView({
               description: data.description.trim(),
               projectId: effectiveProjectId,
               category: parentTaskId ? 'subtask' : category,
-              teamId: selectedAssignee?.teamId ?? actor.teamId ?? undefined,
+              teamId:
+                selectedAssignee?.teamId ??
+                teams.find((t) => t.leadId === assigneeId)?.id ??
+                actor.teamId ??
+                undefined,
               ownerId: assigneeId,
               assigneeId,
               parentTaskId: parentTaskId ?? undefined,

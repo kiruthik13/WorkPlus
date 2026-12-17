@@ -129,3 +129,13 @@ export function createProjectApi(payload: {
     body: payload,
   });
 }
+
+export function changeOwnEmailApi(newEmail: string) {
+  return apiRequest<{ email: string; emailChangeCount: number; remainingChanges: number }>(
+    '/users/me/change-email',
+    {
+      method: 'POST',
+      body: { newEmail },
+    },
+  );
+}

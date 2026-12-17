@@ -1,7 +1,7 @@
 import React, { useState } from 'react';
 import { Modal, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
 import { router } from 'expo-router';
-import { Check, KeyRound, LogOut, RotateCcw, Shield, SlidersHorizontal } from 'lucide-react-native';
+import { Check, KeyRound, LogOut, Mail, RotateCcw, Shield, SlidersHorizontal } from 'lucide-react-native';
 import {
   Avatar,
   AvailabilityBadge,
@@ -25,6 +25,7 @@ import { ROLE_LABELS, ROLE_SHORT_LABELS } from '@/constants/labels';
 import { calculateEmployeeWorkload } from '@/features/workload/workloadEngine';
 import { ICON_SIZES, SPACING, TYPOGRAPHY } from '@/theme/tokens';
 import { isBackendApiEnabled } from '@/services/api/apiClient';
+import { changeOwnEmailApi } from '@/services/api/adminApi';
 import { changePasswordApi } from '@/services/api/authApi';
 import { getHomeRouteForRole } from '@/app/_layout';
 
@@ -48,6 +49,10 @@ export function ProfileSettingsView() {
   const [newPw, setNewPw] = useState('');
   const [confirmNewPw, setConfirmNewPw] = useState('');
   const [pwSaving, setPwSaving] = useState(false);
+  const [emailModalVisible, setEmailModalVisible] = useState(false);
+  const [newEmailInput, setNewEmailInput] = useState('');
+  const [emailSaving, setEmailSaving] = useState(false);
+  const hydrateFromBackend = useAppStore((s) => s.hydrateFromBackend);
   const { isSimulatorEnabled } = useNetworkAccess();
   const backendMode = isBackendApiEnabled();
 
@@ -79,6 +84,9 @@ export function ProfileSettingsView() {
       },
     });
   };
+
+  const emailChangesUsed = actor.emailChangeCount ?? 0;
+  const emailChangesRemaining = Math.max(0, 2 - emailChangesUsed);
 
   return (
     <ScreenContainer>
@@ -121,6 +129,31 @@ export function ProfileSettingsView() {
       <View style={{ marginBottom: SPACING.xxl }}>
         <SectionHeader title="Workspace & Prototype" />
         <Card noPadding>
+          {backendMode ? (
+            <ListRow
+              left={<Mail size={ICON_SIZES.md} color={colors.primary} />}
+              title="Change Email"
+              subtitle={
+                emailChangesRemaining > 0
+                  ? `${emailChangesRemaining} of 2 changes remaining`
+                  : 'Limit reached (2/2 changes used)'
+              }
+              onPress={() => {
+                if (emailChangesRemaining <= 0) {
+                  showToast({
+                    type: 'warning',
+                    title: 'Limit Reached',
+                    message: 'You have already used all 2 allowed email changes.',
+                  });
+                  return;
+                }
+                setNewEmailInput('');
+                setEmailModalVisible(true);
+              }}
+              showChevron
+              showDivider
+            />
+          ) : null}
           {backendMode ? (
             <ListRow
               left={<KeyRound size={ICON_SIZES.md} color={colors.primary} />}
@@ -211,6 +244,67 @@ export function ProfileSettingsView() {
         </ScrollView>
       </BottomSheetModal>
       <NetworkSimulatorSheet visible={networkSimVisible} onClose={() => setNetworkSimVisible(false)} />
+
+      <Modal
+        visible={emailModalVisible}
+        transparent
+        animationType="fade"
+        onRequestClose={() => setEmailModalVisible(false)}>
+        <View style={[styles.pwOverlay, { backgroundColor: colors.overlay }]}>
+          <Card style={styles.pwCard}>
+            <Text style={[TYPOGRAPHY.sectionHeading, { color: colors.text, marginBottom: 4 }]}>
+              Change Login Email
+            </Text>
+            <Text style={[TYPOGRAPHY.caption, { color: colors.textSecondary, marginBottom: SPACING.md }]}>
+              Current: {actor.email} • {emailChangesRemaining} of 2 changes remaining
+            </Text>
+            <TextInput
+              value={newEmailInput}
+              onChangeText={setNewEmailInput}
+              autoCapitalize="none"
+              keyboardType="email-address"
+              placeholder="Enter new company email"
+              placeholderTextColor={colors.textMuted}
+              style={[styles.pwInput, { color: colors.text, borderColor: colors.border, backgroundColor: colors.elevatedSurface }]}
+            />
+            <View style={{ flexDirection: 'row', gap: 10, marginTop: SPACING.sm }}>
+              <PrimaryButton title="Cancel" variant="secondary" onPress={() => setEmailModalVisible(false)} style={{ flex: 1 }} />
+              <PrimaryButton
+                title={emailSaving ? 'Saving...' : 'Update Email'}
+                loading={emailSaving}
+                onPress={async () => {
+                  const trimmed = newEmailInput.trim().toLowerCase();
+                  if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(trimmed)) {
+                    showToast({ type: 'warning', title: 'Invalid Email', message: 'Enter a valid email address.' });
+                    return;
+                  }
+                  if (trimmed === actor.email.toLowerCase()) {
+                    showToast({ type: 'warning', title: 'Same Email', message: 'Enter a different email address.' });
+                    return;
+                  }
+                  setEmailSaving(true);
+                  try {
+                    const res = await changeOwnEmailApi(trimmed);
+                    await hydrateFromBackend();
+                    setEmailModalVisible(false);
+                    setNewEmailInput('');
+                    showToast({
+                      type: 'success',
+                      title: 'Email Updated',
+                      message: `Email changed to ${res.email} (${res.remainingChanges} change left).`,
+                    });
+                  } catch (err) {
+                    showToast({ type: 'error', title: 'Failed', message: err instanceof Error ? err.message : 'Unable to update email.' });
+                  } finally {
+                    setEmailSaving(false);
+                  }
+                }}
+                style={{ flex: 1 }}
+              />
+            </View>
+          </Card>
+        </View>
+      </Modal>
 
       <Modal
         visible={pwModalVisible}

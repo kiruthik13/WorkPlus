@@ -132,7 +132,7 @@ export class TasksService {
         }
       }
 
-      // Verify assignee eligibility
+      // Verify assignee eligibility and resolve team from either team_memberships or teams.lead_id
       const assigneeRes = await client.query<{
         id: string;
         role: string;
@@ -140,7 +140,10 @@ export class TasksService {
         team_id: string | null;
       }>(
         `SELECT p.id, p.role, p.is_active,
-                (SELECT tm.team_id FROM team_memberships tm WHERE tm.employee_id = p.id AND tm.left_at IS NULL LIMIT 1) AS team_id
+                COALESCE(
+                  (SELECT tm.team_id FROM team_memberships tm WHERE tm.employee_id = p.id AND tm.left_at IS NULL LIMIT 1),
+                  (SELECT t.id FROM teams t WHERE t.lead_id = p.id AND t.organization_id = p.organization_id LIMIT 1)
+                ) AS team_id
          FROM profiles p
          WHERE p.id = $1 AND p.organization_id = $2`,
         [dto.assigneeId, actor.organizationId],

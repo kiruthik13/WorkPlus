@@ -45,6 +45,7 @@ export interface Employee {
   employeeCode: string;
   name: string;
   email: string;
+  emailChangeCount?: number;
   role: Role;
   title: string;
   avatarColor: string;

@@ -15,6 +15,8 @@ import { SafeAreaView } from 'react-native-safe-area-context';
 import { ChevronDown, ChevronRight, ChevronUp } from 'lucide-react-native';
 import { useTheme } from '@/hooks/useTheme';
 import { useResponsiveLayout } from '@/hooks/useResponsiveLayout';
+import { isBackendApiEnabled } from '@/services/api/apiClient';
+import { useAppStore } from '@/stores/useAppStore';
 import { RADII, SPACING, TYPOGRAPHY } from '@/theme/tokens';
 import { Employee, EmployeeAvailability, TaskPriority, TaskStatus } from '@/types/domain';
 import { AVAILABILITY_LABELS, PRIORITY_LABELS, STATUS_LABELS } from '@/constants/labels';
@@ -36,7 +38,22 @@ export function ScreenContainer({
 }) {
   const { colors } = useTheme();
   const { horizontalPadding, isDesktop } = useResponsiveLayout();
+  const [internalRefreshing, setInternalRefreshing] = useState(false);
   const maxWidthStyle = isDesktop ? { maxWidth: 1400 } : { maxWidth: 960 };
+
+  const handleRefresh = onRefresh
+    ? onRefresh
+    : async () => {
+        if (!isBackendApiEnabled()) return;
+        setInternalRefreshing(true);
+        try {
+          await useAppStore.getState().hydrateFromBackend();
+        } finally {
+          setInternalRefreshing(false);
+        }
+      };
+
+  const isRefreshing = onRefresh ? refreshing : internalRefreshing;
 
   return (
     <SafeAreaView style={[styles.safe, { backgroundColor: colors.background }]} edges={edges}>
@@ -51,9 +68,12 @@ export function ScreenContainer({
           showsVerticalScrollIndicator={false}
           keyboardShouldPersistTaps="handled"
           refreshControl={
-            onRefresh ? (
-              <RefreshControl refreshing={refreshing} onRefresh={onRefresh} tintColor={colors.primary} />
-            ) : undefined
+            <RefreshControl
+              refreshing={isRefreshing}
+              onRefresh={handleRefresh}
+              tintColor={colors.primary}
+              colors={[colors.primary]}
+            />
           }>
           <View style={[styles.responsiveInner, maxWidthStyle]}>{children}</View>
         </ScrollView>

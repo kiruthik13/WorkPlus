@@ -150,3 +150,9 @@ export class DeactivateEmployeeDto {
   @MaxLength(300)
   reason!: string;
 }
+
+export class ChangeEmailDto {
+  @ApiProperty({ example: 'employee.updated@company.com' })
+  @IsEmail()
+  newEmail!: string;
+}

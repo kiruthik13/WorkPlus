@@ -293,6 +293,36 @@ describeIfLive('Phase 6 Enterprise Administration & Employee Lifecycle (Unmocked
 
     await loginAs(memberEmail, changedPass);
 
+    // 10b. User can change own email up to 2 times, 3rd attempt rejected with 403
+    const email1 = `phase6.email1.${suffix}@workpulse.io`;
+    const email2 = `phase6.email2.${suffix}@workpulse.io`;
+    const email3 = `phase6.email3.${suffix}@workpulse.io`;
+
+    const em1Res = await request(app.getHttpServer())
+      .post('/api/v1/users/me/change-email')
+      .set('Authorization', `Bearer ${changedSession.accessToken}`)
+      .send({ newEmail: email1 })
+      .expect(201);
+    expect(em1Res.body.emailChangeCount).toBe(1);
+    expect(em1Res.body.remainingChanges).toBe(1);
+
+    const em2Res = await request(app.getHttpServer())
+      .post('/api/v1/users/me/change-email')
+      .set('Authorization', `Bearer ${changedSession.accessToken}`)
+      .send({ newEmail: email2 })
+      .expect(201);
+    expect(em2Res.body.emailChangeCount).toBe(2);
+    expect(em2Res.body.remainingChanges).toBe(0);
+
+    await request(app.getHttpServer())
+      .post('/api/v1/users/me/change-email')
+      .set('Authorization', `Bearer ${changedSession.accessToken}`)
+      .send({ newEmail: email3 })
+      .expect(403);
+
+    const reLoggedEmail2 = await loginAs(email2, changedPass);
+    expect(reLoggedEmail2.actor.email).toBe(email2);
+
     const teamsRes = await request(app.getHttpServer())
       .get('/api/v1/teams')
       .set('Authorization', `Bearer ${changedSession.accessToken}`)

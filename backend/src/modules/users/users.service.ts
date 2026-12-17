@@ -13,6 +13,7 @@ import { AuthenticatedActor, ROLE_RANK, Role } from '../../common/types/domain.t
 import { AuditService } from '../audit/audit.service';
 import {
   DeactivateEmployeeDto,
+  ChangeEmailDto,
   ProvisionEmployeeDto,
   RoleChangeDto,
   UpdateEmployeeDto,
@@ -49,7 +50,7 @@ export class UsersService {
   async listAuthorized(actor: AuthenticatedActor) {
     return this.db.withActorTransaction(actor, async (client) => {
       const res = await client.query(
-        `SELECT p.id, p.employee_code, p.name, p.email, p.role, p.title, p.avatar_color,
+        `SELECT p.id, p.employee_code, p.name, p.email, p.email_change_count, p.role, p.title, p.avatar_color,
                 p.manager_id, p.weekly_capacity_minutes, p.planned_leave_minutes,
                 p.availability, p.experience_years, p.joined_at, p.is_active,
                 p.deactivated_reason, p.deactivated_at,
@@ -70,7 +71,7 @@ export class UsersService {
   async getById(actor: AuthenticatedActor, id: string) {
     return this.db.withActorTransaction(actor, async (client) => {
       const res = await client.query(
-        `SELECT p.id, p.employee_code, p.name, p.email, p.role, p.title, p.avatar_color,
+        `SELECT p.id, p.employee_code, p.name, p.email, p.email_change_count, p.role, p.title, p.avatar_color,
                 p.manager_id, p.weekly_capacity_minutes, p.planned_leave_minutes,
                 p.availability, p.experience_years, p.joined_at, p.is_active,
                 p.deactivated_reason, p.deactivated_at,
@@ -765,5 +766,94 @@ export class UsersService {
       email: target.email,
       hasRecoveryToken: Boolean(data?.properties?.hashed_token),
     };
+  }
+
+  async changeOwnEmail(actor: AuthenticatedActor, dto: ChangeEmailDto) {
+    const nextEmail = dto.newEmail.trim().toLowerCase();
+    const adminAuth = this.ensureAdminAuth();
+
+    const current = await this.db.withActorTransaction(actor, async (client) => {
+      const res = await client.query<{
+        id: string;
+        email: string;
+        auth_user_id: string | null;
+        email_change_count: number;
+      }>(
+        `SELECT id, email, auth_user_id, email_change_count
+         FROM profiles
+         WHERE id = $1 AND organization_id = $2
+         FOR UPDATE`,
+        [actor.profileId, actor.organizationId],
+      );
+      const row = res.rows[0];
+      if (!row) {
+        throw new NotFoundException('Profile not found.');
+      }
+      if (nextEmail === row.email.toLowerCase()) {
+        throw new BadRequestException('New email must be different from your current email.');
+      }
+      if (row.email_change_count >= 2) {
+        throw new ForbiddenException(
+          'Email change limit reached (maximum 2 changes allowed).',
+        );
+      }
+      const dup = await client.query<{ id: string }>(
+        `SELECT id FROM profiles WHERE lower(email) = $1 AND id <> $2 LIMIT 1`,
+        [nextEmail, actor.profileId],
+      );
+      if ((dup.rowCount ?? 0) > 0) {
+        throw new ConflictException('Email is already in use by another employee.');
+      }
+      return row;
+    });
+
+    if (!current.auth_user_id) {
+      throw new ServiceUnavailableException('Auth account is not linked for this profile.');
+    }
+
+    const { error: authErr } = await adminAuth.auth.admin.updateUserById(
+      current.auth_user_id,
+      { email: nextEmail, email_confirm: true },
+    );
+    if (authErr) {
+      throw new ConflictException(`Unable to update Auth email: ${authErr.message}`);
+    }
+
+    return this.db.withActorTransaction(actor, async (client) => {
+      const upd = await client.query<{ email: string; email_change_count: number }>(
+        `UPDATE profiles
+         SET email = $1,
+             email_change_count = email_change_count + 1,
+             updated_at = now()
+         WHERE id = $2 AND organization_id = $3 AND email_change_count < 2
+         RETURNING email, email_change_count`,
+        [nextEmail, actor.profileId, actor.organizationId],
+      );
+      if (upd.rowCount === 0) {
+        throw new ForbiddenException(
+          'Email change limit reached (maximum 2 changes allowed).',
+        );
+      }
+      const updated = upd.rows[0];
+
+      await this.audit.record(client, {
+        organizationId: actor.organizationId,
+        actorId: actor.profileId,
+        action: 'EMPLOYEE_EMAIL_CHANGED',
+        entityType: 'profile',
+        entityId: actor.profileId,
+        metadata: {
+          fromEmail: current.email,
+          toEmail: updated.email,
+          emailChangeCount: updated.email_change_count,
+        },
+      });
+
+      return {
+        email: updated.email,
+        emailChangeCount: updated.email_change_count,
+        remainingChanges: Math.max(0, 2 - updated.email_change_count),
+      };
+    });
   }
 }

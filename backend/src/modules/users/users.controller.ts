@@ -13,6 +13,7 @@ import { CurrentActor } from '../../common/decorators/current-actor.decorator';
 import { Roles } from '../../common/decorators/auth.decorators';
 import { AuthenticatedActor } from '../../common/types/domain.types';
 import {
+  ChangeEmailDto,
   DeactivateEmployeeDto,
   ProvisionEmployeeDto,
   RoleChangeDto,
@@ -74,6 +75,15 @@ export class UsersController {
     @Body() dto: UpdateAvailabilityDto,
   ) {
     return this.usersService.updateAvailability(actor, id, dto.availability);
+  }
+
+  @Post('me/change-email')
+  @ApiOperation({ summary: 'Change own login email (maximum 2 changes per user)' })
+  changeOwnEmail(
+    @CurrentActor() actor: AuthenticatedActor,
+    @Body() dto: ChangeEmailDto,
+  ) {
+    return this.usersService.changeOwnEmail(actor, dto);
   }
 
   @Roles('cto', 'manager')

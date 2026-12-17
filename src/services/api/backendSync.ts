@@ -15,6 +15,7 @@ interface RawProfileRow {
   employee_code: string;
   name: string;
   email: string;
+  email_change_count?: number;
   role: Role;
   title: string;
   avatar_color: string;
@@ -184,6 +185,7 @@ export async function fetchBackendWorkspaceData(role: Role): Promise<BackendWork
     employeeCode: u.employee_code,
     name: u.name,
     email: u.email,
+    emailChangeCount: Number(u.email_change_count ?? 0),
     role: u.role,
     title: u.title,
     avatarColor: u.avatar_color ?? '#4F46E5',
