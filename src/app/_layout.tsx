@@ -73,6 +73,7 @@ function RootNavigator() {
       hasActiveSession: Boolean(activeUser),
       userRole: activeUser?.role,
       topSegment: segments[0],
+      subSegment: segments[1],
     });
     if (!decision.allowed && decision.redirectTo) {
       router.replace(decision.redirectTo as never);

@@ -37,8 +37,9 @@ export function evaluateRouteAccess(params: {
   hasActiveSession: boolean;
   userRole?: Role;
   topSegment?: string;
+  subSegment?: string;
 }): RouteAccessDecision {
-  const { networkState, hasActiveSession, userRole, topSegment } = params;
+  const { networkState, hasActiveSession, userRole, topSegment, subSegment } = params;
 
   // 1. Intranet gate: block all auth, dashboard, and deep-linked protected routes until verified
   if (networkState !== 'AUTHORIZED_NETWORK') {
@@ -64,8 +65,11 @@ export function evaluateRouteAccess(params: {
   if (ROLE_GROUPS.has(topSegment) && topSegment !== expectedGroup) {
     return { allowed: false, redirectTo: ROLE_HOME_MAP[userRole] };
   }
-  if (topSegment === 'admin' && userRole !== 'cto' && userRole !== 'manager') {
-    return { allowed: false, redirectTo: ROLE_HOME_MAP[userRole] };
+  if (topSegment === 'admin') {
+    const allowedTeamLeadProvision = userRole === 'team_lead' && subSegment === 'provision';
+    if (userRole !== 'cto' && userRole !== 'manager' && !allowedTeamLeadProvision) {
+      return { allowed: false, redirectTo: ROLE_HOME_MAP[userRole] };
+    }
   }
 
   return { allowed: true, redirectTo: null };
