@@ -53,7 +53,10 @@ export class UsersService {
                 p.manager_id, p.weekly_capacity_minutes, p.planned_leave_minutes,
                 p.availability, p.experience_years, p.joined_at, p.is_active,
                 p.deactivated_reason, p.deactivated_at,
-                (SELECT tm.team_id FROM team_memberships tm WHERE tm.employee_id = p.id AND tm.left_at IS NULL LIMIT 1) AS team_id,
+                COALESCE(
+                  (SELECT tm.team_id FROM team_memberships tm WHERE tm.employee_id = p.id AND tm.left_at IS NULL LIMIT 1),
+                  (SELECT t.id FROM teams t WHERE t.lead_id = p.id LIMIT 1)
+                ) AS team_id,
                 COALESCE(ARRAY(SELECT es.skill FROM employee_skills es WHERE es.employee_id = p.id ORDER BY es.skill), '{}') AS skills
          FROM profiles p
          WHERE p.organization_id = $1
@@ -71,7 +74,10 @@ export class UsersService {
                 p.manager_id, p.weekly_capacity_minutes, p.planned_leave_minutes,
                 p.availability, p.experience_years, p.joined_at, p.is_active,
                 p.deactivated_reason, p.deactivated_at,
-                (SELECT tm.team_id FROM team_memberships tm WHERE tm.employee_id = p.id AND tm.left_at IS NULL LIMIT 1) AS team_id,
+                COALESCE(
+                  (SELECT tm.team_id FROM team_memberships tm WHERE tm.employee_id = p.id AND tm.left_at IS NULL LIMIT 1),
+                  (SELECT t.id FROM teams t WHERE t.lead_id = p.id LIMIT 1)
+                ) AS team_id,
                 COALESCE(ARRAY(SELECT es.skill FROM employee_skills es WHERE es.employee_id = p.id ORDER BY es.skill), '{}') AS skills
          FROM profiles p
          WHERE p.id = $1 AND p.organization_id = $2`,

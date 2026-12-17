@@ -39,7 +39,7 @@ export function canViewTeam(actor: Employee, team: Team): boolean {
   if (actor.role === 'cto' || actor.role === 'manager') {
     return true; // CTO and Managers have company-wide read visibility
   }
-  return actor.teamId === team.id;
+  return actor.teamId === team.id || team.leadId === actor.id;
 }
 
 export function canManageTeam(actor: Employee, team: Team): boolean {
@@ -67,7 +67,7 @@ export function canViewEmployee(
   if (actor.teamId && target.teamId === actor.teamId) {
     return true;
   }
-  if (actor.managerId === target.id) {
+  if (target.managerId === actor.id || actor.managerId === target.id) {
     return true;
   }
   return false;
