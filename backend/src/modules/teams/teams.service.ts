@@ -1,5 +1,6 @@
 import {
   BadRequestException,
+  ConflictException,
   ForbiddenException,
   Injectable,
   NotFoundException,
@@ -60,22 +61,30 @@ export class TeamsService {
         throw new BadRequestException('Selected Team Lead must be an active team_lead.');
       }
 
-      const teamRes = await client.query<{ id: string }>(
-        `INSERT INTO teams (organization_id, code, name, description, department, manager_id, lead_id, color)
-         VALUES ($1, $2, $3, $4, $5, $6, $7, $8)
-         RETURNING id`,
-        [
-          actor.organizationId,
-          dto.code.trim().toUpperCase(),
-          dto.name.trim(),
-          dto.description?.trim() ?? '',
-          dto.department.trim(),
-          dto.managerId,
-          dto.leadId,
-          dto.color ?? '#4F46E5',
-        ],
-      );
-      const teamId = teamRes.rows[0].id;
+      let teamId: string;
+      try {
+        const teamRes = await client.query<{ id: string }>(
+          `INSERT INTO teams (organization_id, code, name, description, department, manager_id, lead_id, color)
+           VALUES ($1, $2, $3, $4, $5, $6, $7, $8)
+           RETURNING id`,
+          [
+            actor.organizationId,
+            dto.code.trim().toUpperCase(),
+            dto.name.trim(),
+            dto.description?.trim() ?? '',
+            dto.department.trim(),
+            dto.managerId,
+            dto.leadId,
+            dto.color ?? '#4F46E5',
+          ],
+        );
+        teamId = teamRes.rows[0].id;
+      } catch (err: unknown) {
+        if ((err as { code?: string })?.code === '23505') {
+          throw new ConflictException(`Team code ${dto.code.trim().toUpperCase()} already exists.`);
+        }
+        throw err;
+      }
 
       // Ensure Team Lead reports to team manager
       await client.query(

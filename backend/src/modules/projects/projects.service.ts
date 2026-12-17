@@ -1,4 +1,5 @@
 import {
+  ConflictException,
   ForbiddenException,
   Injectable,
   NotFoundException,
@@ -34,6 +35,73 @@ export class ProjectsService {
         [actor.organizationId],
       );
       return res.rows;
+    });
+  }
+
+  async createProject(
+    actor: AuthenticatedActor,
+    dto: {
+      code: string;
+      name: string;
+      description?: string;
+      startDate?: string;
+      targetEndDate?: string;
+      teamIds?: string[];
+    },
+  ) {
+    if (actor.role !== 'cto' && actor.role !== 'manager') {
+      throw new ForbiddenException('Only CTO or Managers can create projects.');
+    }
+
+    const code = dto.code.trim().toUpperCase();
+    const today = new Date().toISOString().slice(0, 10);
+    const defaultTarget = new Date(Date.now() + 90 * 86400000).toISOString().slice(0, 10);
+
+    return this.db.withActorTransaction(actor, async (client) => {
+      const dup = await client.query<{ id: string }>(
+        `SELECT id FROM projects WHERE organization_id = $1 AND upper(code) = $2 LIMIT 1`,
+        [actor.organizationId, code],
+      );
+      if ((dup.rowCount ?? 0) > 0) {
+        throw new ConflictException(`Project code ${code} already exists.`);
+      }
+
+      const ins = await client.query<{ id: string; code: string; name: string }>(
+        `INSERT INTO projects (
+           organization_id, code, name, description, status, owner_id, start_date, target_end_date
+         ) VALUES ($1, $2, $3, $4, 'active', $5, $6::date, $7::date)
+         RETURNING id, code, name`,
+        [
+          actor.organizationId,
+          code,
+          dto.name.trim(),
+          dto.description?.trim() ?? '',
+          actor.profileId,
+          dto.startDate ?? today,
+          dto.targetEndDate ?? defaultTarget,
+        ],
+      );
+      const project = ins.rows[0];
+
+      if (dto.teamIds?.length) {
+        for (const teamId of dto.teamIds) {
+          await client.query(
+            `INSERT INTO project_teams (project_id, team_id) VALUES ($1, $2) ON CONFLICT DO NOTHING`,
+            [project.id, teamId],
+          );
+        }
+      }
+
+      await this.audit.record(client, {
+        organizationId: actor.organizationId,
+        actorId: actor.profileId,
+        action: 'PROJECT_CREATED',
+        entityType: 'project',
+        entityId: project.id,
+        metadata: { code: project.code, name: project.name },
+      });
+
+      return project;
     });
   }
 

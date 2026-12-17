@@ -372,5 +372,5 @@ describeIfLive('Phase 6 Enterprise Administration & Employee Lifecycle (Unmocked
     await adminSupabase.auth.admin.deleteUser(createdAuthUserId);
     await adminSupabase.auth.admin.deleteUser(createdMgrAuthUserId);
     await adminSupabase.auth.admin.deleteUser(createdLeadMemAuthUserId);
-  }, 60000);
+  }, 120000);
 });

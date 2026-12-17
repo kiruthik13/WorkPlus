@@ -1,10 +1,40 @@
 import { Body, Controller, Get, Param, ParseUUIDPipe, Post } from '@nestjs/common';
 import { ApiBearerAuth, ApiOperation, ApiTags } from '@nestjs/swagger';
-import { IsIn } from 'class-validator';
+import { IsArray, IsDateString, IsIn, IsOptional, IsString, IsUUID, MaxLength, MinLength } from 'class-validator';
 import { CurrentActor } from '../../common/decorators/current-actor.decorator';
 import { Roles } from '../../common/decorators/auth.decorators';
 import { AuthenticatedActor } from '../../common/types/domain.types';
 import { ProjectsService } from './projects.service';
+
+class CreateProjectDto {
+  @IsString()
+  @MinLength(2)
+  @MaxLength(12)
+  code!: string;
+
+  @IsString()
+  @MinLength(2)
+  @MaxLength(120)
+  name!: string;
+
+  @IsOptional()
+  @IsString()
+  @MaxLength(1000)
+  description?: string;
+
+  @IsOptional()
+  @IsDateString()
+  startDate?: string;
+
+  @IsOptional()
+  @IsDateString()
+  targetEndDate?: string;
+
+  @IsOptional()
+  @IsArray()
+  @IsUUID('4', { each: true })
+  teamIds?: string[];
+}
 
 class DecideApprovalDto {
   @IsIn(['approved', 'rejected'])
@@ -21,6 +51,16 @@ export class ProjectsController {
   @ApiOperation({ summary: 'List company projects and milestones' })
   listProjects(@CurrentActor() actor: AuthenticatedActor) {
     return this.projectsService.list(actor);
+  }
+
+  @Roles('cto', 'manager')
+  @Post('projects')
+  @ApiOperation({ summary: 'Create a new company project (CTO or Manager)' })
+  createProject(
+    @CurrentActor() actor: AuthenticatedActor,
+    @Body() dto: CreateProjectDto,
+  ) {
+    return this.projectsService.createProject(actor, dto);
   }
 
   @Roles('cto', 'manager')

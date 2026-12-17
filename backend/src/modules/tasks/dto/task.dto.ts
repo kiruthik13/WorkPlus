@@ -18,7 +18,7 @@ import { TaskCategory, TaskPriority, TaskStatus, TaskVisibility } from '../../..
 export class CreateTaskDto {
   @ApiProperty()
   @IsString()
-  @MinLength(3)
+  @MinLength(2)
   @MaxLength(160)
   title!: string;
 

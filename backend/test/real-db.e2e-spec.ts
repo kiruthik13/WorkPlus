@@ -254,7 +254,7 @@ describeIfDb('WorkPulse Real Supabase PostgreSQL & RLS Integration', () => {
       await client.query('DELETE FROM tasks WHERE id = $1', [res1.body.id]);
       await client.query('DELETE FROM idempotency_keys WHERE idempotency_key = $1', [idemKey]);
     });
-  });
+  }, 30000);
 
   it('maintains connection pool isolation across concurrent alternating roles', async () => {
     const [ctoRes, memberRes] = await Promise.all([

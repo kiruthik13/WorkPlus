@@ -118,3 +118,14 @@ export function updateEmployeeApi(
     body: payload,
   });
 }
+
+export function createProjectApi(payload: {
+  code: string;
+  name: string;
+  description?: string;
+}) {
+  return apiRequest<{ id: string; code: string; name: string }>('/projects', {
+    method: 'POST',
+    body: payload,
+  });
+}

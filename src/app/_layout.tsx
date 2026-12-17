@@ -15,7 +15,7 @@ import { QueryClientProvider } from '@tanstack/react-query';
 import { workpulseQueryClient } from '@/services/api/queryClient';
 import { NetworkAccessProvider, useNetworkAccess } from '@/features/network/NetworkAccessProvider';
 import { evaluateRouteAccess } from '@/features/network/NetworkAccessGuard';
-import { FeedbackProvider } from '@/components/ui/FeedbackProvider';
+import { FeedbackProvider, useFeedback } from '@/components/ui/FeedbackProvider';
 import { isBackendApiEnabled } from '@/services/api/apiClient';
 import { restoreBackendSession } from '@/services/api/authApi';
 
@@ -43,7 +43,15 @@ function RootNavigator() {
   const segments = useSegments();
   const { isDark, colors } = useTheme();
   const { state: networkState, isChecking } = useNetworkAccess();
+  const { showToast } = useFeedback();
+  const persistenceWarning = useAppStore((s) => s.persistenceWarning);
   const [showSplashOverlay, setShowSplashOverlay] = useState(true);
+
+  useEffect(() => {
+    if (!persistenceWarning) return;
+    showToast({ type: 'error', title: 'Action Failed', message: persistenceWarning });
+    useAppStore.setState({ persistenceWarning: null });
+  }, [persistenceWarning, showToast]);
 
   useEffect(() => {
     void hydrate().then(async () => {

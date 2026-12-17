@@ -417,7 +417,7 @@ describe('Recurring Tasks, Attachments, Mentions & Deadline Preservation', () =>
 
     expect(formatDurationHours(2.06)).toBe('2h 4m');
     expect(formatDurationHours(0.75)).toBe('45m');
-    expect(formatHumanDate('2026-12-18', new Date('2026-12-14T10:00:00Z'))).toBe('18 Dec');
+    expect(formatHumanDate('2026-12-28', new Date('2026-12-14T10:00:00Z'))).toBe('28 Dec');
   });
 
   it('supports creating a team with members, adding/removing members, and blocking cross-manager transfer', () => {

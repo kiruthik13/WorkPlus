@@ -48,6 +48,7 @@ import { useTheme } from '@/hooks/useTheme';
 import { useFeedback } from '@/components/ui/FeedbackProvider';
 import { useAppStore } from '@/stores/useAppStore';
 import { apiRequest, isBackendApiEnabled } from '@/services/api/apiClient';
+import { createProjectApi } from '@/services/api/adminApi';
 import { uploadTaskAttachmentApi } from '@/services/api/attachmentApi';
 import { getAuthorizedAssignees, getVisibleTasks } from '@/permissions/rbac';
 import { recommendEmployeesForTask, simulateTaskAssignment } from '@/features/workload/workloadEngine';
@@ -57,8 +58,8 @@ import { TaskCategory, TaskPriority, TaskVisibility } from '@/types/domain';
 import { ICON_SIZES, RADII, SPACING, TYPOGRAPHY } from '@/theme/tokens';
 
 const createTaskSchema = z.object({
-  title: z.string().min(3, 'Title must be at least 3 characters'),
-  description: z.string().min(5, 'Description must be at least 5 characters'),
+  title: z.string().trim().min(2, 'Title must be at least 2 characters'),
+  description: z.string().trim().min(2, 'Description must be at least 2 characters'),
   startDate: z.string().regex(/^\d{4}-\d{2}-\d{2}$/, 'Use YYYY-MM-DD format'),
   estimatedHours: z.string().optional(),
   tagsText: z.string().optional(),
@@ -100,7 +101,10 @@ export function TaskCreateFormView({
   const todayStr = format(new Date(), 'yyyy-MM-dd');
   const defaultDue = initialDueDate || format(addDays(new Date(), 5), 'yyyy-MM-dd');
 
-  const [projectId, setProjectId] = useState(projects[0]?.id ?? 'proj-orderbridge');
+  const [projectId, setProjectId] = useState(projects[0]?.id ?? '');
+  const [newProjCode, setNewProjCode] = useState('');
+  const [newProjName, setNewProjName] = useState('');
+  const [creatingProj, setCreatingProj] = useState(false);
   const [category, setCategory] = useState<TaskCategory>(
     initialParentTaskId ? 'subtask' : actor?.role === 'member' ? 'individual' : 'assigned',
   );
@@ -171,6 +175,7 @@ export function TaskCreateFormView({
     formState: { errors },
   } = useForm<FormValues>({
     resolver: zodResolver(createTaskSchema),
+    mode: 'onChange',
     defaultValues: {
       title: '',
       description: '',
@@ -185,7 +190,8 @@ export function TaskCreateFormView({
   const watchedEst = useWatch({ control, name: 'estimatedHours' });
   const parsedEstHours = watchedEst && !Number.isNaN(Number(watchedEst)) ? Number(watchedEst) : null;
 
-  const selectedProject = projects.find((p) => p.id === projectId);
+  const effectiveProjectId = projectId || projects[0]?.id || '';
+  const selectedProject = projects.find((p) => p.id === effectiveProjectId);
   const selectedAssignee = employees.find((e) => e.id === assigneeId);
   const isManagementRole = actor?.role !== 'member';
 
@@ -278,6 +284,15 @@ export function TaskCreateFormView({
     }
 
     if (isBackendApiEnabled()) {
+      if (!effectiveProjectId) {
+        setSubmitting(false);
+        showToast({
+          type: 'warning',
+          title: 'Project Required',
+          message: 'No project exists yet. Create a project first before creating tasks.',
+        });
+        return;
+      }
       let targetTaskId = createdTaskId;
       try {
         if (!targetTaskId) {
@@ -287,7 +302,7 @@ export function TaskCreateFormView({
             body: {
               title: data.title.trim(),
               description: data.description.trim(),
-              projectId,
+              projectId: effectiveProjectId,
               category: parentTaskId ? 'subtask' : category,
               teamId: selectedAssignee?.teamId ?? actor.teamId ?? undefined,
               ownerId: assigneeId,
@@ -429,10 +444,11 @@ export function TaskCreateFormView({
             <Controller
               control={control}
               name="title"
-              render={({ field: { value, onChange } }) => (
+              render={({ field: { value, onChange, onBlur } }) => (
                 <TextInput
                   value={value}
                   onChangeText={onChange}
+                  onBlur={onBlur}
                   placeholder="Task title..."
                   placeholderTextColor={colors.textMuted}
                   style={[TYPOGRAPHY.sectionHeading, styles.titleInput, { color: colors.text }]}
@@ -444,10 +460,11 @@ export function TaskCreateFormView({
             <Controller
               control={control}
               name="description"
-              render={({ field: { value, onChange } }) => (
+              render={({ field: { value, onChange, onBlur } }) => (
                 <TextInput
                   value={value}
                   onChangeText={onChange}
+                  onBlur={onBlur}
                   multiline
                   placeholder="Add description, scope, or technical notes..."
                   placeholderTextColor={colors.textMuted}
@@ -857,6 +874,58 @@ export function TaskCreateFormView({
             style={[styles.searchInput, { color: colors.text }]}
           />
         </View>
+        {(actor.role === 'cto' || actor.role === 'manager') && isBackendApiEnabled() ? (
+          <View style={{ marginBottom: SPACING.md, gap: 8 }}>
+            <Text style={[TYPOGRAPHY.captionMedium, { color: colors.textSecondary }]}>
+              Quick Create Project
+            </Text>
+            <View style={{ flexDirection: 'row', gap: 8 }}>
+              <TextInput
+                value={newProjCode}
+                onChangeText={setNewProjCode}
+                placeholder="Code (e.g. CORE)"
+                placeholderTextColor={colors.textMuted}
+                autoCapitalize="characters"
+                style={[styles.input, { flex: 0.9, color: colors.text, borderColor: colors.border, backgroundColor: colors.elevatedSurface }]}
+              />
+              <TextInput
+                value={newProjName}
+                onChangeText={setNewProjName}
+                placeholder="Project Name"
+                placeholderTextColor={colors.textMuted}
+                style={[styles.input, { flex: 1.5, color: colors.text, borderColor: colors.border, backgroundColor: colors.elevatedSurface }]}
+              />
+            </View>
+            <PrimaryButton
+              title={creatingProj ? 'Creating...' : '+ Create & Select Project'}
+              loading={creatingProj}
+              variant="secondary"
+              onPress={async () => {
+                if (newProjCode.trim().length < 2 || newProjName.trim().length < 2) {
+                  showToast({ type: 'warning', title: 'Invalid Project', message: 'Enter a project code and name (min 2 characters).' });
+                  return;
+                }
+                setCreatingProj(true);
+                try {
+                  const created = await createProjectApi({
+                    code: newProjCode.trim().toUpperCase(),
+                    name: newProjName.trim(),
+                  });
+                  await hydrateFromBackend();
+                  setProjectId(created.id);
+                  setNewProjCode('');
+                  setNewProjName('');
+                  setProjectSheetVisible(false);
+                  showToast({ type: 'success', title: 'Project Created', message: `${created.code} — ${created.name} selected.` });
+                } catch (err) {
+                  showToast({ type: 'error', title: 'Create Failed', message: err instanceof Error ? err.message : 'Unable to create project.' });
+                } finally {
+                  setCreatingProj(false);
+                }
+              }}
+            />
+          </View>
+        ) : null}
         <ScrollView showsVerticalScrollIndicator={false}>
           {filteredProjects.map((p, idx) => (
             <ListRow

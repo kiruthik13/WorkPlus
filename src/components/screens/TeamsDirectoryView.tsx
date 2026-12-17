@@ -78,15 +78,29 @@ export function TeamsDirectoryView() {
   if (!actor) return null;
 
   const canCreateTeam = actor.role === 'cto' || actor.role === 'manager';
+  const effectiveLeadId =
+    selectedLeadId || employees.find((e) => e.role === 'team_lead' && e.isActive)?.id || '';
+  const effectiveManagerId =
+    actor.role === 'manager'
+      ? actor.id
+      : selectedManagerId || employees.find((e) => e.role === 'manager' && e.isActive)?.id || actor.id;
 
   const handleCreateTeam = () => {
+    if (!effectiveLeadId) {
+      showToast({
+        type: 'warning',
+        title: 'Team Lead Required',
+        message: 'Add an active Team Lead first before creating a team.',
+      });
+      return;
+    }
     const res = createTeam({
       name: newTeamName,
       code: newTeamCode,
       description: 'Enterprise engineering team.',
       department: newTeamDept,
-      managerId: actor.role === 'manager' ? actor.id : selectedManagerId || actor.id,
-      leadId: selectedLeadId || actor.id,
+      managerId: effectiveManagerId,
+      leadId: effectiveLeadId,
       memberIds: selectedMemberIds,
       color: '#5046E5',
     });
