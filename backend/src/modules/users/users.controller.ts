@@ -37,7 +37,7 @@ export class UsersController {
     return this.usersService.listAuthorized(actor);
   }
 
-  @Roles('cto', 'manager')
+  @Roles('cto', 'manager', 'team_lead')
   @Post('provision')
   @ApiOperation({ summary: 'Provision a new employee in Supabase Auth and PostgreSQL' })
   provision(

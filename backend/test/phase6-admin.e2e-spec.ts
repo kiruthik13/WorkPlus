@@ -126,6 +126,24 @@ describeIfLive('Phase 6 Enterprise Administration & Employee Lifecycle (Unmocked
       })
       .expect(403);
 
+    // 1b. Team Lead CAN provision a Team Member into their own led team
+    const leadMemCode = `77${suffix}`;
+    const leadMemEmail = `phase6.leadmem.${suffix}@workpulse.io`;
+    const leadProvisioned = await request(app.getHttpServer())
+      .post('/api/v1/users/provision')
+      .set('Authorization', `Bearer ${teamLead.accessToken}`)
+      .send({
+        employeeCode: leadMemCode,
+        name: 'Lead Provisioned Member',
+        email: leadMemEmail,
+        title: 'Backend Engineer',
+        role: 'member',
+      })
+      .expect(201);
+    const createdLeadMemProfileId = leadProvisioned.body.id as string;
+    const createdLeadMemAuthUserId = leadProvisioned.body.authUserId as string;
+    expect(leadProvisioned.body.employeeCode).toBe(leadMemCode);
+
     await request(app.getHttpServer())
       .get('/api/v1/audit')
       .set('Authorization', `Bearer ${member.accessToken}`)
@@ -341,8 +359,8 @@ describeIfLive('Phase 6 Enterprise Administration & Employee Lifecycle (Unmocked
         isActive: true,
       },
       async (client) => {
-        await client.query('DELETE FROM audit_logs WHERE entity_id = ANY($1::text[])', [[createdProfileId, createdMgrProfileId]]);
-        await client.query('DELETE FROM profiles WHERE id = ANY($1::uuid[])', [[createdProfileId, createdMgrProfileId]]);
+        await client.query('DELETE FROM audit_logs WHERE entity_id = ANY($1::text[])', [[createdProfileId, createdMgrProfileId, createdLeadMemProfileId]]);
+        await client.query('DELETE FROM profiles WHERE id = ANY($1::uuid[])', [[createdProfileId, createdMgrProfileId, createdLeadMemProfileId]]);
       },
     );
 
@@ -353,5 +371,6 @@ describeIfLive('Phase 6 Enterprise Administration & Employee Lifecycle (Unmocked
     );
     await adminSupabase.auth.admin.deleteUser(createdAuthUserId);
     await adminSupabase.auth.admin.deleteUser(createdMgrAuthUserId);
+    await adminSupabase.auth.admin.deleteUser(createdLeadMemAuthUserId);
   }, 60000);
 });

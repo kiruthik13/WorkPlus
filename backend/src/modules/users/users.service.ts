@@ -103,15 +103,6 @@ export class UsersService {
         'Team Leads can only provision Team Member accounts for their own team.',
       );
     }
-    const effectiveTeamId =
-      actor.role === 'team_lead' ? (dto.teamId ?? actor.teamId ?? undefined) : dto.teamId;
-    if (actor.role === 'team_lead') {
-      if (!actor.teamId || effectiveTeamId !== actor.teamId) {
-        throw new ForbiddenException(
-          'Team Leads can only provision members into their own assigned team.',
-        );
-      }
-    }
 
     const email = dto.email.trim().toLowerCase();
     const code = dto.employeeCode.trim();
@@ -178,6 +169,26 @@ export class UsersService {
 
     // Transactionally insert or reconcile profile, skills, team membership, and audit log
     return this.db.withActorTransaction(actor, async (client) => {
+      let effectiveTeamId = dto.teamId;
+      if (actor.role === 'team_lead') {
+        const ledRes = await client.query<{ id: string }>(
+          `SELECT id FROM teams WHERE organization_id = $1 AND lead_id = $2 LIMIT 1`,
+          [actor.organizationId, actor.profileId],
+        );
+        const ledTeamId = ledRes.rows[0]?.id ?? actor.teamId ?? undefined;
+        if (!ledTeamId) {
+          throw new ForbiddenException(
+            'Team Leads must lead an active team before adding members.',
+          );
+        }
+        if (dto.teamId && dto.teamId !== ledTeamId) {
+          throw new ForbiddenException(
+            'Team Leads can only provision members into the team they lead.',
+          );
+        }
+        effectiveTeamId = ledTeamId;
+      }
+
       let teamLeadId: string | null = null;
       if (effectiveTeamId) {
         const teamRes = await client.query<{ manager_id: string; lead_id: string | null }>(
