@@ -24,11 +24,13 @@ const NetworkAccessContext = createContext<NetworkAccessContextValue | null>(nul
 
 export function NetworkAccessProvider({
   children,
-  service = createNetworkAccessService(),
+  service: providedService,
 }: {
   children: React.ReactNode;
   service?: NetworkAccessService;
 }) {
+  const [defaultService] = useState(createNetworkAccessService);
+  const service = providedService ?? defaultService;
   const activeUserId = useAppStore((s) => s.activeUserId);
   const setNetworkAuthorized = useAppStore((s) => s.setNetworkAuthorized);
   const hydrate = useAppStore((s) => s.hydrate);
@@ -85,6 +87,12 @@ export function NetworkAccessProvider({
       active = false;
     };
   }, [activeUserId, result?.state, service, applyVerificationResult]);
+
+  useEffect(() => {
+    if (service.isSimulatorEnabled || state !== 'SERVER_UNREACHABLE') return;
+    const timer = setTimeout(() => { void revalidate(); }, 15000);
+    return () => clearTimeout(timer);
+  }, [state, service, revalidate]);
 
   const setScenario = useCallback(
     async (nextScenario: NetworkSimulationScenario) => {

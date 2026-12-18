@@ -13,8 +13,9 @@ import {
   WeeklyReportDraft,
 } from '@/types/domain';
 import { apiRequest, isBackendApiEnabled } from '@/services/api/apiClient';
-import { fetchBackendWorkspaceData } from '@/services/api/backendSync';
-import { dispatchBackendWrite, mapTransitionBody } from '@/services/api/backendWrites';
+import { clearAllProtectedCaches, workpulseQueryClient } from '@/services/api/queryClient';
+import { mergeTaskEdit, reconcileWorkspace, WorkspaceSync } from '@/services/api/backendSync';
+import { dispatchBackendWrite, mapTransitionBody, Edit, PendingTaskEdits } from '@/services/api/backendWrites';
 import { BackendAuthenticatedActor, logoutBackendSession } from '@/services/api/authApi';
 import { ThemeMode } from '@/theme/tokens';
 import {
@@ -45,7 +46,7 @@ import {
   executeRemoveMemberFromTeam,
   executeTransferEmployeeTeam,
 } from '@/features/organization/membershipService';
-import { addDays, addMonths, format, isBefore, parseISO } from 'date-fns';
+import { addDays, addMonths, format, isBefore, isMatch, parseISO } from 'date-fns';
 
 export interface ActionResult<T = void> {
   ok: boolean;
@@ -109,6 +110,8 @@ interface AppState {
   activeTimer: ActiveTimerState | null;
   persistenceWarning: string | null;
   networkAuthorized: boolean;
+  editConflicts: Edit[];
+  discardEdit: (id: string) => Promise<void>;
 
   // Lifecycle
   hydrate: () => Promise<void>;
@@ -122,12 +125,12 @@ interface AppState {
   loginWithCredentials: (email: string, password: string, rememberMe?: boolean) => ActionResult<Employee>;
   logout: () => void;
   setBackendAuthenticatedActor: (actor: BackendAuthenticatedActor, remember: boolean) => void;
-  hydrateFromBackend: () => Promise<void>;
+  hydrateFromBackend: (afterWrite?: boolean) => Promise<void>;
   setThemePreference: (pref: 'system' | ThemeMode) => void;
 
   // Tasks
   createTask: (input: CreateTaskInput) => ActionResult<Task>;
-  updateTask: (taskId: string, patch: Partial<Pick<Task, 'title' | 'description' | 'priority' | 'dueDate' | 'estimatedHours' | 'progress' | 'visibility' | 'tags'>>) => ActionResult<Task>;
+  updateTask: (taskId: string, patch: Partial<Pick<Task, 'title' | 'description' | 'priority' | 'dueDate' | 'estimatedHours' | 'progress' | 'visibility' | 'tags'>>, baseVersion?: number) => Promise<ActionResult<Task> & { warning?: string }>;
   transitionTaskStatus: (taskId: string, nextStatus: TaskStatus, context?: TransitionContext) => ActionResult<Task>;
   reassignTask: (taskId: string, newAssigneeId: string) => ActionResult<Task>;
   toggleChecklistItem: (taskId: string, itemId: string) => ActionResult<Task>;
@@ -222,12 +225,30 @@ function createNotification(
   };
 }
 
+let workspace = new WorkspaceSync();
+
+function resetWorkspace(queue?: PendingTaskEdits) {
+  workspace.stop();
+  workspace = new WorkspaceSync(queue);
+  clearAllProtectedCaches();
+}
+
 export const useAppStore = create<AppState>((set, get) => ({
   hydrated: false,
   ...buildInitialData(),
   activeTimer: null,
   persistenceWarning: null,
-  networkAuthorized: true,
+  networkAuthorized: !isBackendApiEnabled(),
+  editConflicts: [],
+  discardEdit: async id => {
+    const session = workspace;
+    try {
+      await session.queue?.discard(id);
+      if (session === workspace) set({ editConflicts: session.queue?.conflicts ?? [] });
+    } catch {
+      set({ persistenceWarning: 'Unable to remove the local draft.' });
+    }
+  },
 
   hydrate: async () => {
     if (isBackendApiEnabled()) {
@@ -291,10 +312,15 @@ export const useAppStore = create<AppState>((set, get) => ({
   },
 
   setNetworkAuthorized: (authorized) => {
+    const changed = get().networkAuthorized !== authorized;
     if (!authorized) {
+      if (changed && isBackendApiEnabled()) resetWorkspace(workspace.queue);
       get().reconcileTimerOnDisconnect();
     }
     set({ networkAuthorized: authorized });
+    if (changed && authorized && get().activeUserId && isBackendApiEnabled()) {
+      void get().hydrateFromBackend().catch(() => set({ persistenceWarning: 'Unable to refresh after reconnecting.' }));
+    }
   },
 
   reconcileTimerOnDisconnect: () => {
@@ -351,6 +377,10 @@ export const useAppStore = create<AppState>((set, get) => ({
   },
 
   logout: () => {
+    const queue = workspace.queue;
+    resetWorkspace();
+    set({ editConflicts: [] });
+    void queue?.clear().catch(() => set({ persistenceWarning: 'Unable to clear pending edits.' }));
     set((state) => ({
       activeUserId: null,
       activeTimer: null,
@@ -370,23 +400,25 @@ export const useAppStore = create<AppState>((set, get) => ({
     void get().persist();
   },
 
-  hydrateFromBackend: async () => {
-    const s = get();
-    const actor = s.employees.find((e) => e.id === s.activeUserId);
-    if (!actor || !isBackendApiEnabled()) return;
-    const data = await fetchBackendWorkspaceData(actor.role);
-    set({
-      employees: data.employees.length > 0 ? data.employees : s.employees,
-      teams: data.teams,
-      projects: data.projects,
-      tasks: data.tasks,
-      notifications: data.notifications,
-      strategicApprovals: data.strategicApprovals,
-      weeklyReports: data.weeklyReports,
-    });
+  hydrateFromBackend: async (afterWrite = false) => {
+    const state = get();
+    const actor = state.employees.find(e => e.id === state.activeUserId);
+    if (!actor || !state.networkAuthorized || !isBackendApiEnabled()) return;
+    const session = workspace;
+    await session.refresh(actor.role, (data, rejected) => {
+      if (session !== workspace || get().activeUserId !== actor.id || !get().networkAuthorized) return;
+      if (!data.employees.some(e => e.id === actor.id)) data.employees = [actor, ...data.employees];
+      const changes = reconcileWorkspace(get(), data);
+      set({ ...changes, editConflicts: session.queue?.conflicts ?? [] });
+      if (rejected.length) {
+        const names = rejected.map(id => changes.tasks.find(t => t.id === id)?.code ?? 'Unavailable task');
+        set({ persistenceWarning: 'Review rejected or conflicting edits for ' + names.join(', ') });
+      }
+    }, afterWrite);
   },
 
   setBackendAuthenticatedActor: (actor, remember) => {
+    resetWorkspace(new PendingTaskEdits('wp-edits-' + actor.organizationId + '-' + actor.profileId));
     const mapped: Employee = {
       id: actor.profileId,
       employeeCode: 'WP-LIVE',
@@ -406,18 +438,16 @@ export const useAppStore = create<AppState>((set, get) => ({
       joinedAt: new Date().toISOString().slice(0, 10),
       isActive: actor.isActive,
     };
-    set((state) => {
-      const exists = state.employees.some((e) => e.id === mapped.id);
-      return {
-        activeUserId: mapped.id,
-        rememberMe: remember,
-        activeTimer: null,
-        employees: exists
-          ? state.employees.map((e) => (e.id === mapped.id ? { ...e, ...mapped } : e))
-          : [mapped, ...state.employees],
-      };
+    set({
+      ...buildInitialData(),
+      themePreference: get().themePreference,
+      editConflicts: [],
+      activeUserId: mapped.id,
+      rememberMe: remember,
+      activeTimer: null,
+      employees: [mapped],
     });
-    void get().hydrateFromBackend();
+    void get().hydrateFromBackend().catch(() => set({ persistenceWarning: 'Workspace unavailable. Pull to refresh.' }));
   },
 
   setThemePreference: (pref) => {
@@ -491,7 +521,7 @@ export const useAppStore = create<AppState>((set, get) => ({
               });
             }
           }
-          await get().hydrateFromBackend();
+          await get().hydrateFromBackend(true);
         } catch (err) {
           set({
             persistenceWarning:
@@ -609,7 +639,7 @@ export const useAppStore = create<AppState>((set, get) => ({
     return { ok: true, data: task };
   },
 
-  updateTask: (taskId, patch) => {
+  updateTask: async (taskId, patch, baseVersion) => {
     const s = get();
     if (!s.networkAuthorized) return { ok: false, error: 'Action blocked: Company intranet access is not verified.' };
     const actor = s.employees.find((e) => e.id === s.activeUserId);
@@ -617,6 +647,19 @@ export const useAppStore = create<AppState>((set, get) => ({
     if (!actor || !task) return { ok: false, error: 'Task not found.' };
     if (!canEditTask(actor, task, s.employees, s.teams)) {
       return { ok: false, error: 'You do not have permission to edit this task.' };
+    }
+    if (patch.title !== undefined) {
+      const title = patch.title.trim();
+      patch = { ...patch, title };
+      if (title.length < 3 || title.length > 160) {
+        return { ok: false, error: 'Use 3 to 160 characters for the task title.' };
+      }
+    }
+    if (patch.description !== undefined && patch.description.length > 2000) {
+      return { ok: false, error: 'Keep the description within 2,000 characters.' };
+    }
+    if (patch.dueDate !== undefined && (!/^\d{4}-\d{2}-\d{2}$/.test(patch.dueDate) || !isMatch(patch.dueDate, 'yyyy-MM-dd'))) {
+      return { ok: false, error: 'Enter a valid due date in YYYY-MM-DD format.' };
     }
     if (patch.dueDate && isBefore(parseISO(patch.dueDate), parseISO(task.startDate))) {
       return { ok: false, error: 'Due date cannot be earlier than start date.' };
@@ -629,25 +672,33 @@ export const useAppStore = create<AppState>((set, get) => ({
     }
 
     if (isBackendApiEnabled()) {
-      void dispatchBackendWrite(
-        `/tasks/${taskId}`,
-        'PATCH',
-        {
-          title: patch.title,
-          description: patch.description,
-          priority: patch.priority,
-          dueDate: patch.dueDate,
-          estimatedMinutes:
-            patch.estimatedHours !== undefined && patch.estimatedHours !== null
-              ? Math.round(patch.estimatedHours * 60)
-              : undefined,
-          progressPercent: patch.progress,
-          visibility: patch.visibility,
-        },
-        get().hydrateFromBackend,
-        (msg) => set({ persistenceWarning: msg }),
-      );
-      return { ok: true };
+      const session = workspace;
+      if (baseVersion !== undefined && task.version !== baseVersion) {
+        return { ok: false, error: 'Task changed since opening. Reopen the editor to review the latest changes.' };
+      }
+      try {
+        const { row, warning } = await session.edit(task, patch, () => get().hydrateFromBackend(true));
+        if (session !== workspace) return { ok: false, error: 'Session changed. Refresh to verify the edit.' };
+        if (warning) {
+          set({ editConflicts: session.queue?.conflicts ?? [] });
+          return { ok: true, warning };
+        }
+        if (s.editConflicts.some(edit => edit.taskId === taskId)) await get().discardEdit(taskId);
+        if (session !== workspace) return { ok: true, warning: 'Saved in your previous session.' };
+        if (row?.id === taskId && row.version && !patch.visibility) {
+          set(state => ({ tasks: mergeTaskEdit(state.tasks, row) }));
+          void workpulseQueryClient.invalidateQueries({ queryKey: ['workpulse'] });
+          return { ok: true, data: get().tasks.find(item => item.id === taskId) };
+        }
+      } catch (error) {
+        return { ok: false, error: error instanceof Error ? error.message : 'Could not save this task.' };
+      }
+      try {
+        await get().hydrateFromBackend(true);
+        return { ok: true, data: get().tasks.find((item) => item.id === taskId) };
+      } catch {
+        return { ok: true, warning: 'Changes saved. Refresh to see the latest task details.' };
+      }
     }
 
     const nowIso = new Date().toISOString();
@@ -696,7 +747,7 @@ export const useAppStore = create<AppState>((set, get) => ({
           context.feedback,
           context.revisedProgress,
         ),
-        get().hydrateFromBackend,
+        () => get().hydrateFromBackend(true),
         (msg) => set({ persistenceWarning: msg }),
       );
       return { ok: true };
@@ -858,7 +909,7 @@ export const useAppStore = create<AppState>((set, get) => ({
         `/tasks/${taskId}/assign`,
         'POST',
         { assigneeId: newAssigneeId, version: task.version ?? 1 },
-        get().hydrateFromBackend,
+        () => get().hydrateFromBackend(true),
         (msg) => set({ persistenceWarning: msg }),
       );
       return { ok: true };
@@ -976,7 +1027,7 @@ export const useAppStore = create<AppState>((set, get) => ({
         `/tasks/${taskId}/work-logs`,
         'POST',
         { loggedMinutes: Math.max(1, Math.round(hours * 60)), note },
-        get().hydrateFromBackend,
+        () => get().hydrateFromBackend(true),
         (msg) => set({ persistenceWarning: msg }),
       );
       return { ok: true };
@@ -1031,7 +1082,7 @@ export const useAppStore = create<AppState>((set, get) => ({
         `/tasks/${taskId}/comments`,
         'POST',
         { body: trimmed },
-        get().hydrateFromBackend,
+        () => get().hydrateFromBackend(true),
         (msg) => set({ persistenceWarning: msg }),
       );
       return { ok: true };
@@ -1157,7 +1208,7 @@ export const useAppStore = create<AppState>((set, get) => ({
         `/tasks/${taskId}`,
         'PATCH',
         { isArchived: true },
-        get().hydrateFromBackend,
+        () => get().hydrateFromBackend(true),
         (msg) => set({ persistenceWarning: msg }),
       );
       return { ok: true };
@@ -1175,7 +1226,7 @@ export const useAppStore = create<AppState>((set, get) => ({
         '/work-logs/timer/start',
         'POST',
         { taskId },
-        get().hydrateFromBackend,
+        () => get().hydrateFromBackend(true),
         (msg) => set({ persistenceWarning: msg }),
       );
     }
@@ -1197,7 +1248,7 @@ export const useAppStore = create<AppState>((set, get) => ({
         '/work-logs/timer/pause',
         'POST',
         {},
-        get().hydrateFromBackend,
+        () => get().hydrateFromBackend(true),
         (msg) => set({ persistenceWarning: msg }),
       );
     }
@@ -1220,7 +1271,7 @@ export const useAppStore = create<AppState>((set, get) => ({
         '/work-logs/timer/resume',
         'POST',
         {},
-        get().hydrateFromBackend,
+        () => get().hydrateFromBackend(true),
         (msg) => set({ persistenceWarning: msg }),
       );
     }
@@ -1241,7 +1292,7 @@ export const useAppStore = create<AppState>((set, get) => ({
         '/work-logs/timer/stop',
         'POST',
         { note: note ?? 'Tracked via WorkPulse work timer' },
-        get().hydrateFromBackend,
+        () => get().hydrateFromBackend(true),
         (msg) => set({ persistenceWarning: msg }),
       );
       set({ activeTimer: null });
@@ -1284,7 +1335,7 @@ export const useAppStore = create<AppState>((set, get) => ({
         '/teams',
         'POST',
         input,
-        get().hydrateFromBackend,
+        () => get().hydrateFromBackend(true),
         (msg) => set({ persistenceWarning: msg }),
       );
       return { ok: true };
@@ -1323,7 +1374,7 @@ export const useAppStore = create<AppState>((set, get) => ({
         `/teams/${teamId}/members`,
         'POST',
         { employeeIds },
-        get().hydrateFromBackend,
+        () => get().hydrateFromBackend(true),
         (msg) => set({ persistenceWarning: msg }),
       );
       return { ok: true };
@@ -1378,7 +1429,7 @@ export const useAppStore = create<AppState>((set, get) => ({
         `/teams/${teamId}/members/${employeeId}`,
         'DELETE',
         undefined,
-        get().hydrateFromBackend,
+        () => get().hydrateFromBackend(true),
         (msg) => set({ persistenceWarning: msg }),
       );
       return { ok: true };
@@ -1421,7 +1472,7 @@ export const useAppStore = create<AppState>((set, get) => ({
           reason: 'Authorized management team transfer',
           handoverSummary: options.allowHandoverOverride ? 'Handover approved' : undefined,
         },
-        get().hydrateFromBackend,
+        () => get().hydrateFromBackend(true),
         (msg) => set({ persistenceWarning: msg }),
       );
       return { ok: true };
@@ -1444,7 +1495,7 @@ export const useAppStore = create<AppState>((set, get) => ({
         `/strategic-approvals/${approvalId}/decide`,
         'POST',
         { decision },
-        get().hydrateFromBackend,
+        () => get().hydrateFromBackend(true),
         (msg) => set({ persistenceWarning: msg }),
       );
       return { ok: true };
@@ -1464,7 +1515,7 @@ export const useAppStore = create<AppState>((set, get) => ({
         `/notifications/${notificationId}/read`,
         'PATCH',
         {},
-        get().hydrateFromBackend,
+        () => get().hydrateFromBackend(true),
         (msg) => set({ persistenceWarning: msg }),
       );
       return;
@@ -1483,7 +1534,7 @@ export const useAppStore = create<AppState>((set, get) => ({
         '/notifications/read-all',
         'POST',
         {},
-        get().hydrateFromBackend,
+        () => get().hydrateFromBackend(true),
         (msg) => set({ persistenceWarning: msg }),
       );
       return;
@@ -1509,7 +1560,7 @@ export const useAppStore = create<AppState>((set, get) => ({
           summaryText,
           status: submit ? 'submitted' : 'draft',
         },
-        get().hydrateFromBackend,
+        () => get().hydrateFromBackend(true),
         (msg) => set({ persistenceWarning: msg }),
       );
       return { ok: true };

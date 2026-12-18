@@ -1,5 +1,6 @@
-import React, { useMemo, useState } from 'react';
+import React, { useCallback, useDeferredValue, useMemo, useState } from 'react';
 import {
+  FlatList,
   Modal,
   Pressable,
   ScrollView,
@@ -27,7 +28,6 @@ import {
   format,
   isSameDay,
   isSameMonth,
-  parseISO,
   startOfMonth,
   startOfWeek,
 } from 'date-fns';
@@ -45,6 +45,7 @@ import { TaskCard } from '@/components/tasks/TaskCard';
 import { useTheme } from '@/hooks/useTheme';
 import { useResponsiveLayout } from '@/hooks/useResponsiveLayout';
 import { useFeedback } from '@/components/ui/FeedbackProvider';
+import { isBackendApiEnabled } from '@/services/api/apiClient';
 import { useAppStore } from '@/stores/useAppStore';
 import { getVisibleTasks } from '@/permissions/rbac';
 import { ALLOWED_TRANSITIONS } from '@/features/tasks/lifecycle';
@@ -88,11 +89,14 @@ export function TasksHubView({
   const tasks = useAppStore((s) => s.tasks);
   const transitionTaskStatus = useAppStore((s) => s.transitionTaskStatus);
 
-  const actor = employees.find((e) => e.id === activeUserId);
+  const employeeById = useMemo(() => new Map(employees.map(e => [e.id, e])), [employees]);
+  const projectById = useMemo(() => new Map(projects.map(p => [p.id, p])), [projects]);
+  const actor = activeUserId ? employeeById.get(activeUserId) : undefined;
 
   const [viewMode, setViewMode] = useState<ViewMode>(initialViewMode);
   const [kanbanStatus, setKanbanStatus] = useState<TaskStatus>('in_progress');
   const [searchQuery, setSearchQuery] = useState('');
+  const deferredSearch = useDeferredValue(searchQuery);
   const [scope, setScope] = useState<'all' | 'mine'>(defaultScope);
   const [statusFilter, setStatusFilter] = useState<TaskStatus | 'all'>('all');
   const [sortBy, setSortBy] = useState<'actionable' | 'due' | 'priority'>('actionable');
@@ -113,7 +117,7 @@ export function TasksHubView({
   }, [actor, tasks, employees, teams]);
 
   const filteredTasks = useMemo(() => {
-    const q = searchQuery.trim().toLowerCase();
+    const q = deferredSearch.trim().toLowerCase();
     const priorityRank = { critical: 0, high: 1, medium: 2, low: 3 };
 
     const filtered = visibleTasks.filter((t) => {
@@ -138,7 +142,7 @@ export function TasksHubView({
       }
       return a.dueDate.localeCompare(b.dueDate);
     });
-  }, [visibleTasks, scope, statusFilter, searchQuery, sortBy, actor?.id]);
+  }, [visibleTasks, scope, statusFilter, deferredSearch, sortBy, actor?.id]);
 
   const activeFilterCount =
     (scope !== defaultScope ? 1 : 0) + (statusFilter !== 'all' ? 1 : 0) + (sortBy !== 'actionable' ? 1 : 0);
@@ -160,10 +164,30 @@ export function TasksHubView({
     return days;
   }, [calendarScale, selectedDate]);
 
-  const tasksOnSelectedDate = useMemo(
-    () => filteredTasks.filter((t) => isSameDay(parseISO(t.dueDate), selectedDate)),
-    [filteredTasks, selectedDate],
-  );
+  const grouped = useMemo(() => {
+    const index = new Map<string, Task[]>();
+    if (viewMode !== 'list') {
+      for (const task of filteredTasks) {
+        const key = viewMode === 'calendar' ? task.dueDate.slice(0, 10) : task.status;
+        const bucket = index.get(key);
+        if (bucket) bucket.push(task);
+        else index.set(key, [task]);
+      }
+    }
+    return index;
+  }, [filteredTasks, viewMode]);
+
+  const tasksOnSelectedDate = grouped.get(format(selectedDate, 'yyyy-MM-dd')) ?? [];
+  const statusTasks = grouped.get(kanbanStatus) ?? [];
+  const renderTask = useCallback(({ item }: { item: Task }) => (
+    <TaskCard
+      task={item}
+      assignee={employeeById.get(item.assigneeId)}
+      project={projectById.get(item.projectId)}
+      onPress={() => router.push(`/task/${item.id}` as never)}
+      showDivider
+    />
+  ), [employeeById, projectById]);
 
   const handleConfirmMove = () => {
     if (!moveTargetTask || !selectedNextStatus) return;
@@ -184,7 +208,7 @@ export function TasksHubView({
   if (!actor) return null;
 
   return (
-    <ScreenContainer scroll={viewMode !== 'kanban'}>
+    <ScreenContainer scroll={viewMode === 'calendar' || (viewMode === 'list' && filteredTasks.length === 0)}>
       <DashboardHeader title={title} subtitle={subtitle} />
 
       <SegmentedControl
@@ -259,24 +283,18 @@ export function TasksHubView({
         filteredTasks.length === 0 ? (
           <EmptyState
             icon={<List size={22} color={colors.primary} />}
-            title="No matching tasks"
-            description="Adjust your search or filters, or create a new task."
-            actionLabel="Create Task"
-            onAction={() => router.push('/task/create' as never)}
+            title={visibleTasks.length ? 'No tasks match this view' : 'Your task list is clear'}
+            description={visibleTasks.length ? 'Clear the search and filters to see all available tasks.' : 'Create a task to set an owner and a due date.'}
+            actionLabel={visibleTasks.length ? 'Show all tasks' : 'Create task'}
+            onAction={() => {
+              if (!visibleTasks.length) return router.push('/task/create' as never);
+              setSearchQuery('');
+              setScope('all');
+              setStatusFilter('all');
+            }}
           />
         ) : (
-          <Card noPadding>
-            {filteredTasks.map((task, idx) => (
-              <TaskCard
-                key={task.id}
-                task={task}
-                assignee={employees.find((e) => e.id === task.assigneeId)}
-                project={projects.find((p) => p.id === task.projectId)}
-                onPress={() => router.push(`/task/${task.id}` as never)}
-                showDivider={idx < filteredTasks.length - 1}
-              />
-            ))}
-          </Card>
+          <VirtualTaskList tasks={filteredTasks} renderTask={renderTask} />
         )
       ) : null}
 
@@ -289,7 +307,7 @@ export function TasksHubView({
               showsHorizontalScrollIndicator={false}
               contentContainerStyle={{ gap: 8, paddingBottom: SPACING.md }}>
               {KANBAN_COLUMNS.map((st) => {
-                const count = filteredTasks.filter((t) => t.status === st).length;
+                const count = grouped.get(st)?.length ?? 0;
                 const active = kanbanStatus === st;
                 return (
                   <Pressable
@@ -311,15 +329,14 @@ export function TasksHubView({
             </ScrollView>
 
             <ScrollView showsVerticalScrollIndicator={false} contentContainerStyle={{ paddingBottom: 32 }}>
-              {filteredTasks.filter((t) => t.status === kanbanStatus).length === 0 ? (
+              {statusTasks.length === 0 ? (
                 <EmptyState
                   icon={<List size={22} color={colors.primary} />}
                   title={`No ${STATUS_LABELS[kanbanStatus]} Tasks`}
                   description="Switch status tabs above or move a task into this column."
                 />
               ) : (
-                filteredTasks
-                  .filter((t) => t.status === kanbanStatus)
+                statusTasks
                   .map((task) => (
                     <Card
                       key={task.id}
@@ -358,7 +375,7 @@ export function TasksHubView({
             snapToInterval={304}
             contentContainerStyle={styles.kanbanContainer}>
             {KANBAN_COLUMNS.map((colStatus) => {
-              const colTasks = filteredTasks.filter((t) => t.status === colStatus);
+              const colTasks = grouped.get(colStatus) ?? [];
               return (
                 <View
                   key={colStatus}
@@ -446,7 +463,7 @@ export function TasksHubView({
                   </Text>
                 ))}
                 {calendarDays.map((dayDate, idx) => {
-                  const dayTasks = filteredTasks.filter((t) => isSameDay(parseISO(t.dueDate), dayDate));
+                  const dayTasks = grouped.get(format(dayDate, 'yyyy-MM-dd')) ?? [];
                   const hasOverdue = dayTasks.some((t) => isTaskOverdue(t));
                   const selected = isSameDay(dayDate, selectedDate);
                   const inMonth = isSameMonth(dayDate, selectedDate);
@@ -513,8 +530,8 @@ export function TasksHubView({
                   <TaskCard
                     key={task.id}
                     task={task}
-                    assignee={employees.find((e) => e.id === task.assigneeId)}
-                    project={projects.find((p) => p.id === task.projectId)}
+                    assignee={employeeById.get(task.assigneeId)}
+                    project={projectById.get(task.projectId)}
                     onPress={() => router.push(`/task/${task.id}` as never)}
                     showDivider={idx < tasksOnSelectedDate.length - 1}
                   />
@@ -674,6 +691,40 @@ export function TasksHubView({
     </ScreenContainer>
   );
 }
+
+const taskKey = (task: Task) => task.id;
+
+const VirtualTaskList = React.memo(function VirtualTaskList({ tasks, renderTask }: {
+  tasks: Task[];
+  renderTask: (item: { item: Task }) => React.ReactElement;
+}) {
+  const [refreshing, setRefreshing] = useState(false);
+  const refresh = async () => {
+    setRefreshing(true);
+    try {
+      await useAppStore.getState().hydrateFromBackend();
+    } catch {
+      useAppStore.setState({ persistenceWarning: 'Could not refresh tasks. Showing the last loaded list.' });
+    } finally {
+      setRefreshing(false);
+    }
+  };
+  return (
+    <Card noPadding style={{ flex: 1, overflow: 'hidden' }}>
+      <FlatList
+        data={tasks}
+        keyExtractor={taskKey}
+        renderItem={renderTask}
+        keyboardShouldPersistTaps="handled"
+        initialNumToRender={9}
+        windowSize={7}
+        maxToRenderPerBatch={8}
+        refreshing={refreshing}
+        onRefresh={isBackendApiEnabled() ? refresh : undefined}
+      />
+    </Card>
+  );
+});
 
 const styles = StyleSheet.create({
   searchRow: {

@@ -1,20 +1,11 @@
-import React, { useMemo, useState } from 'react';
-import { Pressable, StyleSheet, Text, View } from 'react-native';
-import { router } from 'expo-router';
-import { format } from 'date-fns';
+import { LinearGradient } from 'expo-linear-gradient';
+import Animated, { FadeInRight, useReducedMotion } from 'react-native-reanimated';
 import {
-  AlertTriangle,
-  Briefcase,
-  CheckCircle2,
-  FolderKanban,
-  Layers,
-  ShieldCheck,
-  UserPlus,
-  Users,
-} from 'lucide-react-native';
-import {
+  DashboardSkeleton,
   AttentionRow,
-  Badge,
+  Avatar,
+  StatusBadge,
+  PriorityBadge,
   BottomSheetModal,
   Card,
   ListRow,
@@ -23,8 +14,25 @@ import {
   ScreenContainer,
   SectionHeader,
 } from '@/components/ui/Primitives';
+import React, { useMemo, useState } from 'react';
+import { Pressable, StyleSheet, Text, View } from 'react-native';
+import { router } from 'expo-router';
+import { format } from 'date-fns';
+import {
+  Flag,
+  Briefcase,
+  Ban,
+  FolderKanban,
+  Layers,
+  ShieldCheck,
+  UserPlus,
+  ChevronRight,
+} from 'lucide-react-native';
+
 import { DashboardHeader } from '@/components/dashboard/DashboardHeader';
-import { TrendSparklineChart } from '@/components/charts/Charts';
+import { WorkPulseLogo } from '@/components/brand/WorkPulseLogo';
+import { formatHumanDate } from '@/utils/formatters';
+import { DeliveryOverview } from '@/components/charts/Charts';
 import { useDashboardIntelligence } from '@/features/intelligence/hooks/useIntelligence';
 import { DeliveryPulseBar } from '@/features/intelligence/components/DeliveryPulseBar';
 import { ActionCenterList } from '@/features/intelligence/components/ActionCenterList';
@@ -43,7 +51,8 @@ import { StrategicApproval } from '@/types/domain';
 import { ICON_SIZES, RADII, SPACING, TYPOGRAPHY } from '@/theme/tokens';
 
 export default function CTODashboardScreen() {
-  const { colors } = useTheme();
+  const { colors, isDark } = useTheme();
+  const reduced = useReducedMotion();
   const { showToast } = useFeedback();
   const { isDesktop } = useResponsiveLayout();
   const activeUserId = useAppStore((s) => s.activeUserId);
@@ -55,7 +64,7 @@ export default function CTODashboardScreen() {
   const decideStrategicApproval = useAppStore((s) => s.decideStrategicApproval);
 
   const [selectedApproval, setSelectedApproval] = useState<StrategicApproval | null>(null);
-  const { data: intel } = useDashboardIntelligence();
+  const { data: intel, loading: loadingInsights } = useDashboardIntelligence();
 
   const actor = employees.find((e) => e.id === activeUserId);
   const managers = useMemo(() => employees.filter((e) => e.role === 'manager' && e.isActive), [employees]);
@@ -101,52 +110,6 @@ export default function CTODashboardScreen() {
   const activeProjectsCount = projects.filter((p) => p.status !== 'completed').length;
   const atRiskProjectsCount = projectHealth.filter((p) => p.healthLabel !== 'Healthy').length;
 
-  const onTimeToneColor =
-    snapshot.onTimeCompletionRate >= 80
-      ? colors.success
-      : snapshot.onTimeCompletionRate >= 50
-        ? colors.warning
-        : colors.error;
-
-  const kpiModules = [
-    {
-      label: 'Workforce',
-      value: `${employees.length}`,
-      detail: `${managers.length} Managers • ${teams.length} Teams`,
-      accent: colors.primary,
-      iconBg: colors.primarySoft,
-      icon: <Users size={ICON_SIZES.md} color={colors.primary} />,
-      onPress: () => router.push('/(cto)/teams' as never),
-    },
-    {
-      label: 'Active Projects',
-      value: `${activeProjectsCount}`,
-      detail: `${atRiskProjectsCount} at risk • ${projects.length} total`,
-      accent: colors.text,
-      iconBg: colors.elevatedSurface,
-      icon: <FolderKanban size={ICON_SIZES.md} color={colors.text} />,
-      onPress: () => router.push('/(cto)/reports' as never),
-    },
-    {
-      label: 'Completion Rate',
-      value: `${snapshot.completionRate}%`,
-      detail: `${snapshot.completedTasks}/${snapshot.totalTasks} closed • On-time: ${snapshot.onTimeCompletionRate}% (${snapshot.onTimeCompletedCount}/${snapshot.completedTasks})`,
-      accent: onTimeToneColor,
-      iconBg: snapshot.onTimeCompletionRate >= 80 ? colors.successSoft : snapshot.onTimeCompletionRate >= 50 ? colors.warningSoft : colors.errorSoft,
-      icon: <CheckCircle2 size={ICON_SIZES.md} color={onTimeToneColor} />,
-      onPress: () => router.push('/(cto)/reports' as never),
-    },
-    {
-      label: 'Attention Required',
-      value: `${snapshot.attentionTasksCount}`,
-      detail: `${snapshot.blockedTasks} blocked • ${snapshot.overdueTasks} overdue`,
-      accent: snapshot.attentionTasksCount > 0 ? colors.error : colors.success,
-      iconBg: snapshot.attentionTasksCount > 0 ? colors.errorSoft : colors.successSoft,
-      icon: <AlertTriangle size={ICON_SIZES.md} color={snapshot.attentionTasksCount > 0 ? colors.error : colors.success} />,
-      onPress: () => router.push('/(cto)/tasks' as never),
-    },
-  ];
-
   const deliverySection = (
     <View style={styles.sectionBlock}>
       <SectionHeader
@@ -156,23 +119,6 @@ export default function CTODashboardScreen() {
         onAction={() => router.push('/(cto)/reports' as never)}
       />
       <Card noPadding>
-        <View style={[styles.chartHeaderBox, { borderBottomColor: colors.borderSubtle }]}>
-          <View style={styles.chartMetaRow}>
-            <Text style={[TYPOGRAPHY.captionMedium, { color: colors.textSecondary }]}>
-              Weekly Closed Deliverables Trend
-            </Text>
-            <Badge
-              label={`${snapshot.completedTasks} closed`}
-              tone="primary"
-            />
-          </View>
-          <TrendSparklineChart
-            data={[18, 22, 26, 29, 32, snapshot.completedTasks]}
-            labels={['W-5', 'W-4', 'W-3', 'W-2', 'W-1', 'Now']}
-            height={110}
-            color={colors.primary}
-          />
-        </View>
         {projectHealth.slice(0, 5).map((item, idx, arr) => (
           <ProjectProgressRow
             key={item.project.id}
@@ -218,11 +164,11 @@ export default function CTODashboardScreen() {
     </View>
   );
 
-  const attentionSection = (
+  const attentionSection = pendingApprovals.length > 0 && (
     <View style={styles.sectionBlock}>
       <SectionHeader
-        title="Decisions & Escalations"
-        subtitle="Strategic approvals & critical blockers"
+        title="Strategic approvals"
+        subtitle="Pending your decision"
         actionLabel="All Tasks"
         onAction={() => router.push('/(cto)/tasks' as never)}
       />
@@ -235,18 +181,7 @@ export default function CTODashboardScreen() {
             subtitle={`${sa.impact.toUpperCase()} impact • Tap to review`}
             tone="info"
             onPress={() => setSelectedApproval(sa)}
-            showDivider={idx < pendingApprovals.length - 1 || criticalAttentionTasks.length > 0}
-          />
-        ))}
-        {criticalAttentionTasks.map((t, idx) => (
-          <AttentionRow
-            key={t.id}
-            code={t.code}
-            title={t.title}
-            subtitle={t.status === 'blocked' ? t.blockerReason ?? 'Blocked' : `Overdue • Due ${t.dueDate}`}
-            tone={t.status === 'blocked' ? 'error' : 'warning'}
-            onPress={() => router.push(`/task/${t.id}` as never)}
-            showDivider={idx < criticalAttentionTasks.length - 1}
+            showDivider={idx < pendingApprovals.length - 1}
           />
         ))}
       </Card>
@@ -330,48 +265,89 @@ export default function CTODashboardScreen() {
   return (
     <ScreenContainer>
       <DashboardHeader
+        dashboard
         title="Executive Overview"
         subtitle={`${format(new Date(), 'EEEE, MMM d')} • ${actor.name}`}
         profileHref="/(cto)/profile"
       />
 
-      {/* Four Distinct KPI Modules */}
-      <View style={[styles.kpiRow, isDesktop ? styles.kpiRowDesktop : styles.kpiRowGrid]}>
-        {kpiModules.map((kpi, idx) => (
-          <Pressable
-            key={idx}
-            onPress={kpi.onPress}
-            style={({ pressed }) => [
-              styles.kpiCard,
-              isDesktop ? styles.kpiCardDesktop : styles.kpiCardHalf,
-              {
-                backgroundColor: colors.surface,
-                borderColor: colors.border,
-              },
-              pressed && { opacity: 0.88 },
-            ]}>
-            <View style={styles.kpiTop}>
-              <Text style={[TYPOGRAPHY.captionMedium, { color: colors.textSecondary }]} numberOfLines={1}>
-                {kpi.label}
-              </Text>
-              <View style={[styles.kpiIconBox, { backgroundColor: kpi.iconBg }]}>{kpi.icon}</View>
-            </View>
-            <Text
-              style={[
-                TYPOGRAPHY.kpiValue,
-                { color: kpi.accent, fontVariant: ['tabular-nums'], marginTop: SPACING.md },
-              ]}
-              numberOfLines={1}>
-              {kpi.value}
-            </Text>
-            <Text style={[TYPOGRAPHY.micro, { color: colors.textSecondary, marginTop: 4 }]} numberOfLines={2}>
-              {kpi.detail}
-            </Text>
-          </Pressable>
-        ))}
+      <View style={{ flexDirection: isDesktop ? 'row' : 'column', gap: 14, marginBottom: 18 }}>
+        <View style={isDesktop ? { flex: 1.65 } : undefined}>
+          <DeliveryOverview tasks={tasks} compact={!isDesktop} />
+        </View>
+        <View style={{ gap: 12, ...(isDesktop ? { flex: 1 } : {}) }}>
+          {isDesktop && (
+            <Card onPress={() => router.push('/(cto)/reports')} style={{ flexGrow: 1, overflow: 'hidden', justifyContent: 'center', backgroundColor: colors.primarySoft, borderColor: colors.primarySoft, padding: 22 }}>
+              <LinearGradient pointerEvents="none"
+                colors={isDark ? ['#30241C', '#472813', '#733406'] : ['#FFF8F2', '#FFE8D3', '#FFC18D']}
+                start={{ x: 0, y: 0 }} end={{ x: 1, y: 0.9 }} style={StyleSheet.absoluteFill} />
+              <Animated.View entering={reduced ? undefined : FadeInRight.duration(420)} pointerEvents="none" style={{ position: 'absolute', right: -30, top: '24%' }}>
+                <View style={{ transform: [{ rotate: '-7deg' }] }}>
+                  <WorkPulseLogo size={116} showWordmark={false} />
+                </View>
+              </Animated.View>
+              <Text style={[TYPOGRAPHY.sectionHeading, { color: colors.text }]}>Active projects</Text>
+              <Text style={{ fontSize: 50, letterSpacing: -2, fontWeight: '800', color: colors.text, marginTop: 10 }}>{String(activeProjectsCount).padStart(2, '0')}</Text>
+              <Text style={[TYPOGRAPHY.body, { color: colors.textSecondary }]}>{atRiskProjectsCount} at risk</Text>
+              <View style={{ flexDirection: 'row', marginTop: 16, gap: 5 }}>
+                {managers.slice(0, 3).map(person => <Avatar key={person.id} name={person.name} color={person.avatarColor} size={30} />)}
+              </View>
+            </Card>
+          )}
+          <Card onPress={() => router.push('/(cto)/tasks')} style={{ flexDirection: 'row', paddingVertical: isDesktop ? 20 : 12 }}>
+            {[{ label: 'Overdue', value: snapshot.overdueTasks, Icon: Flag }, { label: 'Blocked', value: snapshot.blockedTasks, Icon: Ban }].map(({ label, value, Icon }, i) => (
+              <View key={label} style={{ flex: 1, flexDirection: 'row', flexWrap: 'wrap', justifyContent: 'center', alignItems: 'center', gap: 7, borderLeftWidth: i, borderColor: colors.border }}>
+                <Icon size={17} color={colors.accent} />
+                <Text style={[TYPOGRAPHY.h2, { color: colors.text, fontWeight: '700' }]}>{value}</Text>
+                <Text style={[TYPOGRAPHY.caption, { color: colors.textSecondary }]}>{label}</Text>
+              </View>
+            ))}
+          </Card>
+        </View>
       </View>
 
-      {intel ? (
+      <Card style={{ marginBottom: 18 }}>
+        <SectionHeader title="Needs attention" actionLabel="See all" onAction={() => router.push('/(cto)/tasks')} />
+        {isDesktop && criticalAttentionTasks.length > 0 && (
+          <View style={{ flexDirection: 'row', gap: 10, paddingBottom: 10 }}>
+            {['Task / due date', 'Priority', 'Assignee', 'Status'].map((label, index) => (
+              <Text key={label} style={[TYPOGRAPHY.captionMedium, { color: colors.textMuted }, index === 0 ? { flex: 1 } : { width: [0, 96, 150, 138][index] }]}>{label}</Text>
+            ))}
+          </View>
+        )}
+        {criticalAttentionTasks.length === 0 && <Text style={{ color: colors.textSecondary }}>No blocked or critical overdue tasks.</Text>}
+        {criticalAttentionTasks.map(task => {
+          const owner = employees.find(e => e.id === task.assigneeId);
+          return (
+            <Pressable key={task.id} accessibilityRole="button" onPress={() => router.push(`/task/${task.id}`)}
+              style={({ pressed }) => ({ flexDirection: 'row', alignItems: 'center', gap: 10, paddingVertical: 13, borderTopWidth: 1, borderColor: colors.borderSubtle, backgroundColor: pressed ? colors.primarySoft : colors.surface })}>
+              <View style={{ flex: 1, gap: 4 }}>
+                <Text style={[TYPOGRAPHY.bodyMedium, { color: colors.text }]} numberOfLines={2}>{task.title}</Text>
+                <Text style={[TYPOGRAPHY.micro, { color: isTaskOverdue(task) ? colors.error : colors.textSecondary }]}>{task.code} / {formatHumanDate(task.dueDate)}</Text>
+                {task.status === 'blocked' && task.blockerReason && <Text numberOfLines={1} style={[TYPOGRAPHY.micro, { color: colors.textSecondary }]}>{task.blockerReason}</Text>}
+              </View>
+              {isDesktop && <>
+                <View style={{ width: 96 }}><PriorityBadge priority={task.priority} /></View>
+                <View style={{ width: 150, flexDirection: 'row', alignItems: 'center', gap: 7 }}>
+                  {owner && <Avatar name={owner.name} color={owner.avatarColor} size={26} />}
+                  <Text numberOfLines={1} style={{ color: colors.textSecondary, flex: 1 }}>{owner?.name ?? 'Unassigned'}</Text>
+                </View>
+              </>}
+              <View style={isDesktop ? { width: 112, alignItems: 'flex-start' } : undefined}>
+                <StatusBadge status={task.status} />
+              </View>
+              {isDesktop && <ChevronRight size={16} color={colors.textMuted} />}
+            </Pressable>
+          );
+        })}
+      </Card>
+      <Card onPress={() => router.push('/(cto)/teams')} style={{ marginBottom: 18, flexDirection: 'row', flexWrap: 'wrap', gap: 12, justifyContent: 'space-between' }}>
+        <Text style={[TYPOGRAPHY.bodyMedium, { color: colors.text }]}>{employees.length} people / {teams.length} teams</Text>
+        <Text style={[TYPOGRAPHY.bodyMedium, { color: colors.primary }]}>{activeProjectsCount} active projects</Text>
+        <Text style={[TYPOGRAPHY.bodyMedium, { color: colors.textSecondary }]}>{snapshot.onTimeCompletionRate}% on time</Text>
+      </Card>
+
+      {loadingInsights && !intel ? <DashboardSkeleton /> : intel ? (
         <View style={{ marginBottom: SPACING.xl }}>
           <DeliveryPulseBar pulse={intel.deliveryPulse} title="Company Delivery Pulse" />
           <DailyBriefCard brief={intel.dailyBrief} />
@@ -446,36 +422,6 @@ export default function CTODashboardScreen() {
 }
 
 const styles = StyleSheet.create({
-  kpiRow: {
-    marginBottom: SPACING.xxxl,
-    gap: SPACING.md,
-  },
-  kpiRowDesktop: {
-    flexDirection: 'row',
-    flexWrap: 'nowrap',
-  },
-  kpiRowGrid: {
-    flexDirection: 'row',
-    flexWrap: 'wrap',
-  },
-  kpiCard: {
-    borderWidth: 1,
-    borderRadius: RADII.lg,
-    padding: SPACING.lg,
-  },
-  kpiCardDesktop: {
-    flex: 1,
-  },
-  kpiCardHalf: {
-    width: '48%',
-    flexGrow: 1,
-  },
-  kpiTop: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'space-between',
-    gap: 8,
-  },
   kpiIconBox: {
     width: 32,
     height: 32,
@@ -497,14 +443,5 @@ const styles = StyleSheet.create({
   sectionBlock: {
     marginBottom: SPACING.xxl,
   },
-  chartHeaderBox: {
-    padding: SPACING.lg,
-    borderBottomWidth: 1,
-    gap: SPACING.sm,
-  },
-  chartMetaRow: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'space-between',
-  },
+
 });

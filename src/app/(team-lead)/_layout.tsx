@@ -4,7 +4,7 @@ import { CheckSquare, ClipboardCheck, Home, User, Users } from 'lucide-react-nat
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useTheme } from '@/hooks/useTheme';
 import { useResponsiveLayout } from '@/hooks/useResponsiveLayout';
-import { NavItemConfig, ResponsiveAppShell } from '@/components/navigation/ResponsiveAppShell';
+import { NavigationGlass, NavItemConfig, ResponsiveAppShell } from '@/components/navigation/ResponsiveAppShell';
 import { ICON_SIZES } from '@/theme/tokens';
 
 const TEAM_LEAD_NAV_ITEMS: NavItemConfig[] = [
@@ -28,20 +28,27 @@ export default function TeamLeadTabsLayout() {
           headerShown: false,
           tabBarActiveTintColor: colors.primary,
           tabBarInactiveTintColor: colors.textMuted,
+          tabBarBackground: () => <NavigationGlass />,
           tabBarStyle: isTabletOrDesktop
             ? { display: 'none' }
             : {
-                backgroundColor: colors.tabBarBg,
+                backgroundColor: 'transparent',
                 borderTopColor: colors.border,
                 borderTopWidth: 1,
-                height: 54 + bottomPad,
+                height: 62 + bottomPad,
+                marginHorizontal: 8,
+                marginBottom: 6,
+                borderRadius: 24,
+                borderWidth: 1,
+                borderColor: colors.border,
+                boxShadow: '0 3px 18px rgba(48, 29, 15, 0.12)',
                 paddingBottom: bottomPad,
-                paddingTop: 6,
+                paddingTop: 10,
                 elevation: 0,
               },
           tabBarLabelStyle: { fontSize: 11, fontWeight: '600' },
         }}>
-        <Tabs.Screen name="index" options={{ title: 'Home', tabBarIcon: ({ color }) => <Home size={ICON_SIZES.lg} color={color} /> }} />
+        <Tabs.Screen name="index" options={{ title: 'Overview', tabBarIcon: ({ color }) => <Home size={ICON_SIZES.lg} color={color} /> }} />
         <Tabs.Screen name="tasks" options={{ title: 'Tasks', tabBarIcon: ({ color }) => <CheckSquare size={ICON_SIZES.lg} color={color} /> }} />
         <Tabs.Screen name="team" options={{ title: 'Team', tabBarIcon: ({ color }) => <Users size={ICON_SIZES.lg} color={color} /> }} />
         <Tabs.Screen name="reviews" options={{ title: 'Reviews', tabBarIcon: ({ color }) => <ClipboardCheck size={ICON_SIZES.lg} color={color} /> }} />

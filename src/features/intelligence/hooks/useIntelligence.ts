@@ -1,4 +1,5 @@
-import { useCallback, useEffect, useMemo, useState } from 'react';
+import { useMemo } from 'react';
+import { useQuery } from '@tanstack/react-query';
 import { isBackendApiEnabled } from '@/services/api/apiClient';
 import { useAppStore } from '@/stores/useAppStore';
 import { getVisibleTasks } from '@/permissions/rbac';
@@ -24,9 +25,12 @@ export function useDashboardIntelligence() {
   const tasks = useAppStore((s) => s.tasks);
   const projects = useAppStore((s) => s.projects);
 
-  const [data, setData] = useState<DashboardIntelligenceResult | null>(null);
-  const [loading, setLoading] = useState<boolean>(backendMode);
-  const [error, setError] = useState<string | null>(null);
+  const authorized = useAppStore(s => s.networkAuthorized);
+  const query = useQuery({
+    queryKey: ['workpulse', 'intelligence', activeUserId],
+    queryFn: () => fetchDashboardIntelligenceApi(),
+    enabled: backendMode && authorized && !!activeUserId,
+  });
 
   const demoData = useMemo((): DashboardIntelligenceResult | null => {
     if (backendMode || !activeUserId) return null;
@@ -184,51 +188,12 @@ export function useDashboardIntelligence() {
     };
   }, [activeUserId, backendMode, employees, projects, tasks, teams]);
 
-  const load = useCallback(async () => {
-    if (!activeUserId || !backendMode) return;
-    setLoading(true);
-    setError(null);
-    try {
-      const res = await fetchDashboardIntelligenceApi();
-      setData(res);
-    } catch (err) {
-      setError(
-        err instanceof Error
-          ? err.message
-          : 'Unable to load WorkPulse Intelligence.',
-      );
-      setData(null);
-    } finally {
-      setLoading(false);
-    }
-  }, [activeUserId, backendMode]);
-
-  useEffect(() => {
-    if (!activeUserId || !backendMode) return;
-    let cancelled = false;
-    fetchDashboardIntelligenceApi()
-      .then((res) => {
-        if (!cancelled) {
-          setData(res);
-          setError(null);
-          setLoading(false);
-        }
-      })
-      .catch((err) => {
-        if (!cancelled) {
-          setError(
-            err instanceof Error
-              ? err.message
-              : 'Unable to load WorkPulse Intelligence.',
-          );
-          setData(null);
-          setLoading(false);
-        }
-      });
-    return () => {
-      cancelled = true;
-    };
-  }, [activeUserId, backendMode]);
-
-  return { data: backendMode ? data : demoData, loading, error, refresh: load };
+  return {
+    data: backendMode ? (authorized ? query.data ?? null : null) : demoData,
+    loading: backendMode && query.isLoading,
+    error: query.error?.message ?? null,
+    refresh: async () => {
+      if (backendMode && authorized && activeUserId) await query.refetch();
+    },
+  };
 }

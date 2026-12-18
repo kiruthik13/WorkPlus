@@ -4,6 +4,8 @@ import {
   Get,
   Headers,
   Param,
+  Query,
+  BadRequestException,
   ParseUUIDPipe,
   Patch,
   Post,
@@ -30,8 +32,21 @@ export class TasksController {
 
   @Get()
   @ApiOperation({ summary: 'List tasks visible to the authenticated employee' })
-  list(@CurrentActor() actor: AuthenticatedActor) {
-    return this.tasksService.list(actor);
+  list(
+    @CurrentActor() actor: AuthenticatedActor,
+    @Query('limit') limit?: string,
+    @Query('after') after?: string,
+    @Query('known') known?: string,
+  ) {
+    if (limit === undefined && after === undefined && known === undefined) {
+      return this.tasksService.list(actor);
+    }
+    if (typeof limit !== 'string' || !/^[1-9]\d{0,2}$/.test(limit) || Number(limit) > 200 ||
+        (after !== undefined && (typeof after !== 'string' || !/^[\da-f]{8}-(?:[\da-f]{4}-){3}[\da-f]{12}$/i.test(after))) ||
+        (known !== undefined && (typeof known !== 'string' || !/^[\da-f]{64}$/.test(known)))) {
+      throw new BadRequestException('Invalid task page. Use a limit between 1 and 200 and a valid cursor.');
+    }
+    return this.tasksService.list(actor, { limit: Number(limit), after, known });
   }
 
   @Get(':id')

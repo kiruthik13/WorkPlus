@@ -1,3 +1,4 @@
+import * as apiClient from '@/services/api/apiClient';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import {
   canAssignToEmployee,
@@ -18,7 +19,7 @@ import {
   recommendEmployeesForTask,
   simulateTaskAssignment,
 } from '@/features/workload/workloadEngine';
-import { computeAnalyticsSnapshot, getCountableTasks } from '@/features/analytics/analyticsEngine';
+import { completionTrend, computeAnalyticsSnapshot, getCountableTasks } from '@/features/analytics/analyticsEngine';
 import { groupTasksByActionability, sortTasksByActionUrgency } from '@/features/tasks/taskGrouping';
 import { formatDurationHours, formatHumanDate } from '@/utils/formatters';
 import { resolveBreakpointTier } from '@/hooks/responsiveBreakpoints';
@@ -43,6 +44,29 @@ vi.mock('@react-native-async-storage/async-storage', () => {
 const emp = (id: string) => MOCK_EMPLOYEES.find((e) => e.id === id)!;
 const team = (id: string) => MOCK_TEAMS.find((t) => t.id === id)!;
 const task = (id: string) => MOCK_TASKS.find((t) => t.id === id)!;
+
+describe('Completion history', () => {
+  const now = new Date(2026, 11, 18, 12);
+  const closed = { ...MOCK_TASKS[0], id: 'closed', parentTaskId: null, isArchived: false,
+    status: 'completed' as const, completedAt: '2026-12-18T09:00:00' };
+
+  it('counts dated leaf completions only and ignores future dates', () => {
+    const { data } = completionTrend([
+      closed,
+      { ...closed, id: 'child', parentTaskId: closed.id },
+      { ...closed, id: 'unknown', completedAt: undefined },
+      { ...closed, id: 'later', completedAt: '2026-12-18T14:00:00' },
+      { ...closed, id: 'old', isArchived: true },
+    ], 'daily', now);
+    expect(data).toEqual([0, 0, 0, 0, 0, 0, 1]);
+  });
+
+  it('starts weeks on Monday and groups months independently', () => {
+    const tasks = [closed, { ...closed, id: 'sun', completedAt: '2026-12-13' }];
+    expect(completionTrend(tasks, 'weekly', now).data.slice(-2)).toEqual([1, 1]);
+    expect(completionTrend(tasks, 'monthly', now).data.slice(-2)).toEqual([0, 2]);
+  });
+});
 
 describe('WorkPulse RBAC & Team-Level Isolation', () => {
   it('enforces Team A vs Team B isolation for Team Leads and Members', () => {
@@ -381,9 +405,60 @@ describe('Recurring Tasks, Attachments, Mentions & Deadline Preservation', () =>
     expect(nextOcc.dueDate).toBe('2026-12-22');
   });
 
-  it('preserves originalDueDate when dueDate is revised via updateTask', () => {
+  it('rejects blank titles and impossible dates before saving', async () => {
     useAppStore.getState().loginWithDemoAccount('emp-lead-1', true);
-    const updated = useAppStore.getState().updateTask('task-ob-mem-1', { dueDate: '2026-12-28' });
+    const { updateTask } = useAppStore.getState();
+    expect((await updateTask('task-ob-mem-1', { title: '   ' })).error).toMatch(/title/);
+    expect((await updateTask('task-ob-mem-1', { dueDate: '2027-02-29' })).error).toMatch(/date/);
+  });
+
+  it('updates only the edited row and keeps relationships without a workspace reload', async () => {
+    useAppStore.getState().loginWithDemoAccount('emp-lead-1', true);
+    const state = useAppStore.getState();
+    const item = state.tasks.find(t => t.id === 'task-ob-mem-1')!;
+    const other = state.tasks.find(t => t.id !== item.id)!;
+    const request = vi.spyOn(apiClient, 'apiRequest').mockResolvedValue({
+      id: item.id, version: (item.version ?? 0) + 1, title: 'Revised design',
+      description: item.description, due_date: item.dueDate, priority: item.priority,
+      estimated_minutes: 60, progress_percent: 35, updated_at: item.updatedAt,
+    });
+    vi.stubEnv('EXPO_PUBLIC_USE_BACKEND_API', 'true');
+    try {
+      const result = await state.updateTask(item.id, { title: 'Revised design' });
+      expect(request).toHaveBeenCalledTimes(1);
+      expect(result.data?.title).toBe('Revised design');
+      expect(result.data?.attachments).toBe(item.attachments);
+      expect(useAppStore.getState().tasks.find(t => t.id === other.id)).toBe(other);
+    } finally {
+      request.mockRestore();
+      vi.unstubAllEnvs();
+    }
+  });
+
+  it('distinguishes a rejected task edit from a saved edit with a failed refresh', async () => {
+    useAppStore.getState().loginWithDemoAccount('emp-lead-1', true);
+    const { updateTask } = useAppStore.getState();
+    const patch = { title: 'Updated title' };
+    const request = vi.spyOn(apiClient, 'apiRequest')
+      .mockRejectedValueOnce(new Error('Save rejected'))
+      .mockResolvedValueOnce({})
+      .mockRejectedValue(new Error('Refresh failed'));
+    vi.stubEnv('EXPO_PUBLIC_USE_BACKEND_API', 'true');
+    try {
+      expect(await updateTask('task-ob-mem-1', patch)).toEqual({ ok: false, error: 'Save rejected' });
+      expect(request).toHaveBeenCalledTimes(1);
+      expect(await updateTask('task-ob-mem-1', patch)).toMatchObject({
+        ok: true, warning: expect.stringContaining('Changes saved'),
+      });
+    } finally {
+      request.mockRestore();
+      vi.unstubAllEnvs();
+    }
+  });
+
+  it('preserves originalDueDate when dueDate is revised via updateTask', async () => {
+    useAppStore.getState().loginWithDemoAccount('emp-lead-1', true);
+    const updated = await useAppStore.getState().updateTask('task-ob-mem-1', { dueDate: '2026-12-28' });
     expect(updated.ok).toBe(true);
     expect(updated.data?.dueDate).toBe('2026-12-28');
     expect(updated.data?.originalDueDate).not.toBe('2026-12-28');

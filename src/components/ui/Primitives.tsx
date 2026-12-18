@@ -1,8 +1,11 @@
+import { LinearGradient } from 'expo-linear-gradient';
+import Animated, { FadeIn, LinearTransition, useReducedMotion, useSharedValue, useAnimatedStyle, withTiming, Easing } from 'react-native-reanimated';
 import React, { useState } from 'react';
 import {
   ActivityIndicator,
   Modal,
   Pressable,
+  PressableProps,
   RefreshControl,
   ScrollView,
   StyleProp,
@@ -48,6 +51,8 @@ export function ScreenContainer({
         setInternalRefreshing(true);
         try {
           await useAppStore.getState().hydrateFromBackend();
+        } catch {
+          useAppStore.setState({ persistenceWarning: 'Refresh failed. Last loaded data is still shown.' });
         } finally {
           setInternalRefreshing(false);
         }
@@ -86,6 +91,48 @@ export function ScreenContainer({
   );
 }
 
+const AnimatedPressable = Animated.createAnimatedComponent(Pressable);
+
+export function MotionPressable({
+  style, children, subtle = false, disabled, ...props
+}: Omit<PressableProps, 'style' | 'children' | 'onPressIn' | 'onPressOut' | 'onHoverIn' | 'onHoverOut'> & {
+  style?: StyleProp<ViewStyle>;
+  children: React.ReactNode;
+  subtle?: boolean;
+}) {
+  const reduced = useReducedMotion();
+  const scale = useSharedValue(1);
+  const motion = useAnimatedStyle(() => ({ transform: [{ scale: scale.get() }] }));
+  const animate = (target: number, duration: number) => {
+    if (!reduced) scale.set(withTiming(target, { duration, easing: Easing.out(Easing.cubic) }));
+  };
+  return (
+    <AnimatedPressable
+      accessibilityRole="button"
+      {...props}
+      disabled={disabled}
+      onPressIn={() => animate(subtle ? 0.987 : 0.954, 90)}
+      onPressOut={() => animate(1, 175)}
+      onHoverIn={() => { if (!disabled) animate(subtle ? 1.003 : 1.018, 150); }}
+      onHoverOut={() => animate(1, 155)}
+      style={[style, !disabled && motion]}>
+      {children}
+    </AnimatedPressable>
+  );
+}
+
+export function OrangeFill({ radius = RADII.lg }: { radius?: number }) {
+  const { isDark } = useTheme();
+  return (
+    <LinearGradient
+      pointerEvents="none"
+      colors={isDark ? ['#FFB55D', '#FF883D', '#FF7224'] : ['#F25B0C', '#E94800', '#CD3700']}
+      start={{ x: 0, y: 0 }} end={{ x: 1, y: 0.9 }}
+      style={[StyleSheet.absoluteFill, { borderRadius: radius, zIndex: -1 }]}
+    />
+  );
+}
+
 export function Card({
   children,
   style,
@@ -104,21 +151,39 @@ export function Card({
     backgroundColor: elevated ? colors.elevatedSurface : colors.surface,
     borderColor: colors.border,
     borderWidth: 1,
-    borderRadius: 14,
+    borderRadius: RADII.xl,
+    boxShadow: '0 2px 6px rgba(44, 29, 15, 0.035)',
     padding: noPadding ? 0 : SPACING.lg,
   };
 
   if (onPress) {
     return (
-      <Pressable
-        onPress={onPress}
-        style={({ pressed }) => [baseStyle, pressed && { opacity: 0.85 }, style]}>
+      <MotionPressable subtle onPress={onPress} style={[baseStyle, style]}>
         {children}
-      </Pressable>
+      </MotionPressable>
     );
   }
 
   return <View style={[baseStyle, style]}>{children}</View>;
+}
+
+export function DashboardSkeleton() {
+  const { colors } = useTheme();
+  return (
+    <Animated.View entering={FadeIn.duration(180)} accessible accessibilityLabel="Loading delivery insights"
+      accessibilityState={{ busy: true }} style={{ marginBottom: SPACING.lg }}>
+      <Card>
+        <View style={{ flexDirection: 'row', gap: 16, alignItems: 'center' }}>
+          <View style={{ borderWidth: 9, borderColor: colors.primarySoft, width: 58, height: 58, borderRadius: 29 }} />
+          <View style={{ flex: 1, gap: 10 }}>
+            {(['42%', '95%', '72%'] as const).map(width => (
+              <View key={width} style={{ backgroundColor: colors.elevatedSurface, borderRadius: 8, height: 12, width }} />
+            ))}
+          </View>
+        </View>
+      </Card>
+    </Animated.View>
+  );
 }
 
 export function Divider({ style }: { style?: StyleProp<ViewStyle> }) {
@@ -136,6 +201,9 @@ export interface KpiItem {
 
 export function KpiGroup({ items }: { items: KpiItem[] }) {
   const { colors } = useTheme();
+  const { isTabletOrDesktop } = useResponsiveLayout();
+  const wide = isTabletOrDesktop && items.length === 4;
+  const cellWidth = wide ? '25%' as const : '50%' as const;
   const toneColor = (tone?: KpiItem['tone']) => {
     switch (tone) {
       case 'primary':
@@ -155,8 +223,8 @@ export function KpiGroup({ items }: { items: KpiItem[] }) {
     <Card noPadding style={styles.kpiGroupCard}>
       <View style={styles.kpiGroupGrid}>
         {items.map((item, idx) => {
-          const isRightCol = idx % 2 === 1;
-          const isSecondRow = idx >= 2;
+          const isRightCol = wide ? idx > 0 : idx % 2 === 1;
+          const isSecondRow = !wide && idx >= 2;
           const cellContent = (
             <View
               style={[
@@ -185,14 +253,14 @@ export function KpiGroup({ items }: { items: KpiItem[] }) {
 
           if (item.onPress) {
             return (
-              <Pressable key={idx} onPress={item.onPress} style={({ pressed }) => [styles.kpiHalf, pressed && { opacity: 0.8 }]}>
+              <Pressable key={idx} onPress={item.onPress} style={({ pressed }) => [{ width: cellWidth }, pressed && { opacity: 0.8 }]}>
                 {cellContent}
               </Pressable>
             );
           }
 
           return (
-            <View key={idx} style={styles.kpiHalf}>
+            <View key={idx} style={{ width: cellWidth }}>
               {cellContent}
             </View>
           );
@@ -408,8 +476,9 @@ export function BottomSheetModal({
   children: React.ReactNode;
 }) {
   const { colors } = useTheme();
+  const reduced = useReducedMotion();
   return (
-    <Modal visible={visible} transparent animationType="slide" onRequestClose={onClose}>
+    <Modal visible={visible} transparent animationType={reduced ? 'none' : 'slide'} onRequestClose={onClose}>
       <Pressable style={[styles.sheetOverlay, { backgroundColor: colors.overlay }]} onPress={onClose}>
         <Pressable
           onPress={(e) => e.stopPropagation()}
@@ -538,7 +607,8 @@ export function ProgressBar({
   const clamped = Math.max(0, Math.min(100, value));
   return (
     <View style={[styles.progressTrack, { height, backgroundColor: colors.borderSubtle }]}>
-      <View
+      <Animated.View
+        layout={LinearTransition.duration(240)}
         style={[
           styles.progressFill,
           {
@@ -569,15 +639,17 @@ export function SegmentedControl<T extends string>({
         return (
           <Pressable
             key={opt.value}
+            accessibilityRole="button"
+            accessibilityState={{ selected: active }}
             onPress={() => onChange(opt.value)}
             style={[
               styles.segmentedItem,
-              active && { backgroundColor: colors.surface, borderColor: colors.border, borderWidth: 1 },
+              active && { backgroundColor: colors.primarySoft, borderColor: colors.primary, borderWidth: 1 },
             ]}>
             <Text
               style={[
                 TYPOGRAPHY.captionMedium,
-                { color: active ? colors.text : colors.textSecondary, fontWeight: active ? '600' : '500' },
+                { color: active ? colors.primary : colors.textSecondary, fontWeight: active ? '600' : '500' },
               ]}
               numberOfLines={1}>
               {opt.label}
@@ -606,36 +678,38 @@ export function PrimaryButton({
   icon?: React.ReactNode;
   style?: StyleProp<ViewStyle>;
 }) {
-  const { colors } = useTheme();
+  const { colors, isDark } = useTheme();
   const bg =
     variant === 'primary'
-      ? colors.primary
+      ? (isDark ? colors.accent : '#D94300')
       : variant === 'danger'
         ? colors.error
         : variant === 'secondary'
           ? colors.surface
           : 'transparent';
-  const fg =
-    variant === 'primary' || variant === 'danger'
-      ? colors.white
-      : variant === 'secondary'
-        ? colors.text
-        : colors.primary;
+  const fg = variant === 'primary' || variant === 'danger'
+    ? (isDark ? colors.background : colors.white)
+    : variant === 'secondary' ? colors.text : colors.primary;
 
   return (
-    <Pressable
+    <MotionPressable
       onPress={onPress}
+      accessibilityLabel={title}
+      accessibilityState={{ disabled: disabled || loading, busy: loading }}
       disabled={disabled || loading}
-      style={({ pressed }) => [
+      style={[
         styles.button,
         {
           backgroundColor: bg,
           borderColor: variant === 'secondary' ? colors.border : 'transparent',
           borderWidth: variant === 'secondary' ? 1 : 0,
-          opacity: disabled ? 0.5 : pressed ? 0.85 : 1,
+          zIndex: 0,
+          opacity: disabled ? 0.5 : 1,
+          boxShadow: variant === 'primary' && !disabled ? '0 4px 10px rgba(202, 69, 0, 0.17)' : undefined,
         },
         style,
       ]}>
+      {variant === 'primary' && <OrangeFill radius={RADII.md} />}
       {loading ? (
         <ActivityIndicator size="small" color={fg} />
       ) : (
@@ -644,7 +718,7 @@ export function PrimaryButton({
           <Text style={[TYPOGRAPHY.button, { color: fg }]}>{title}</Text>
         </View>
       )}
-    </Pressable>
+    </MotionPressable>
   );
 }
 
@@ -711,7 +785,7 @@ const styles = StyleSheet.create({
   safe: { flex: 1 },
   flex: { flex: 1 },
   scrollContent: {
-    paddingTop: SPACING.sm,
+    paddingTop: SPACING.lg,
     paddingBottom: SPACING.huge,
   },
   responsiveInner: {
@@ -725,9 +799,6 @@ const styles = StyleSheet.create({
   kpiGroupGrid: {
     flexDirection: 'row',
     flexWrap: 'wrap',
-  },
-  kpiHalf: {
-    width: '50%',
   },
   kpiCell: {
     padding: SPACING.lg,
@@ -832,7 +903,7 @@ const styles = StyleSheet.create({
     borderRadius: RADII.sm,
     alignItems: 'center',
     justifyContent: 'center',
-    minHeight: 36,
+    minHeight: 42,
   },
   button: {
     minHeight: 46,

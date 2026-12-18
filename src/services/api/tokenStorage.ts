@@ -22,7 +22,7 @@ function isWebOrNode(): boolean {
   return !isReactNative;
 }
 
-function getSecureStore(): SecureStoreModule | null {
+export function getSecureStore(): SecureStoreModule | null {
   if (isWebOrNode()) return null;
   try {
     // eslint-disable-next-line @typescript-eslint/no-require-imports
@@ -33,6 +33,7 @@ function getSecureStore(): SecureStoreModule | null {
 }
 
 export async function saveSessionTokens(tokens: StoredSessionTokens): Promise<void> {
+  pendingRead = undefined;
   memoryAccessToken = tokens.accessToken;
   memoryRefreshToken = tokens.refreshToken;
 
@@ -49,7 +50,17 @@ export async function saveSessionTokens(tokens: StoredSessionTokens): Promise<vo
   }
 }
 
-export async function loadSessionTokens(): Promise<StoredSessionTokens | null> {
+let pendingRead: Promise<StoredSessionTokens | null> | undefined;
+export function loadSessionTokens(): Promise<StoredSessionTokens | null> {
+  if (pendingRead) return pendingRead;
+  const read = readSessionTokens().finally(() => {
+    if (pendingRead === read) pendingRead = undefined;
+  });
+  pendingRead = read;
+  return read;
+}
+
+async function readSessionTokens(): Promise<StoredSessionTokens | null> {
   const secureStore = getSecureStore();
   if (secureStore) {
     const [accessToken, refreshToken] = await Promise.all([
@@ -74,6 +85,7 @@ export async function loadSessionTokens(): Promise<StoredSessionTokens | null> {
 }
 
 export async function clearSessionTokens(): Promise<void> {
+  pendingRead = undefined;
   memoryAccessToken = null;
   memoryRefreshToken = null;
 

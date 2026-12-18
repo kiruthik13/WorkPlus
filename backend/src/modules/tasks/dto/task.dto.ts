@@ -189,6 +189,12 @@ export class AddWorkLogDto {
 }
 
 export class UpdateTaskDto {
+  @ApiPropertyOptional({ minimum: 1 })
+  @IsOptional()
+  @IsInt()
+  @Min(1)
+  version?: number;
+
   @ApiPropertyOptional()
   @IsOptional()
   @IsString()

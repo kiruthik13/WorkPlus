@@ -7,7 +7,7 @@ import { SafeAreaProvider } from 'react-native-safe-area-context';
 import { StatusBar } from 'expo-status-bar';
 import Animated, { FadeIn, FadeOut } from 'react-native-reanimated';
 import { LinearGradient } from 'expo-linear-gradient';
-import { Activity } from 'lucide-react-native';
+import { WorkPulseLogo } from '@/components/brand/WorkPulseLogo';
 import { useAppStore } from '@/stores/useAppStore';
 import { useTheme } from '@/hooks/useTheme';
 import { Role } from '@/types/domain';
@@ -54,15 +54,22 @@ function RootNavigator() {
   }, [persistenceWarning, showToast]);
 
   useEffect(() => {
-    void hydrate().then(async () => {
-      if (isBackendApiEnabled()) {
-        const actor = await restoreBackendSession();
-        if (actor) {
-          setBackendAuthenticatedActor(actor, true);
-        }
-      }
+    void hydrate();
+  }, [hydrate]);
+
+  const sessionChecked = React.useRef(false);
+  useEffect(() => {
+    if (activeUserId) sessionChecked.current = true;
+    if (sessionChecked.current || !hydrated || networkState !== 'AUTHORIZED_NETWORK' || !isBackendApiEnabled() || activeUserId) return;
+    let active = true;
+    void restoreBackendSession().then(actor => {
+      if (active) sessionChecked.current = true;
+      if (active && actor && !useAppStore.getState().activeUserId) setBackendAuthenticatedActor(actor, true);
+    }).catch(() => {
+      if (active) showToast({ type: 'error', title: 'Session unavailable', message: 'Please sign in again.' });
     });
-  }, [hydrate, setBackendAuthenticatedActor]);
+    return () => { active = false; };
+  }, [hydrated, networkState, activeUserId, setBackendAuthenticatedActor, showToast]);
 
   useEffect(() => {
     if (hydrated) {
@@ -81,7 +88,7 @@ function RootNavigator() {
       hasActiveSession: Boolean(activeUser),
       userRole: activeUser?.role,
       topSegment: segments[0],
-      subSegment: segments[1],
+      subSegment: segments.at(1),
     });
     if (!decision.allowed && decision.redirectTo) {
       router.replace(decision.redirectTo as never);
@@ -117,9 +124,9 @@ function RootNavigator() {
           exiting={FadeOut.duration(350)}
           style={StyleSheet.absoluteFill}
           pointerEvents="none">
-          <LinearGradient colors={['#274681', '#4469B1', '#1E3A8A']} style={styles.splashContainer}>
+          <LinearGradient colors={['#171513', '#271C15', '#5B280C']} style={styles.splashContainer}>
             <View style={styles.splashLogo}>
-              <Activity size={40} color="#FFFFFF" strokeWidth={2.5} />
+              <WorkPulseLogo gradientId="splashFold" size={44} showWordmark={false} />
             </View>
             <Text style={styles.splashTitle}>WorkPulse</Text>
             <Text style={styles.splashSubtitle}>Enterprise Task & Delivery Intelligence</Text>

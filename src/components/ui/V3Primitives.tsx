@@ -2,7 +2,7 @@ import React from 'react';
 import { Pressable, StyleSheet, Text, View } from 'react-native';
 import { ChevronRight } from 'lucide-react-native';
 import { useTheme } from '@/hooks/useTheme';
-import { Avatar, ProgressBar, StatusBadge } from '@/components/ui/Primitives';
+import { MotionPressable, Avatar, ProgressBar, StatusBadge } from '@/components/ui/Primitives';
 import { Employee, Project, Task } from '@/types/domain';
 import { formatDurationHours, formatHumanDate } from '@/utils/formatters';
 import { isTaskOverdue } from '@/features/analytics/analyticsEngine';
@@ -37,15 +37,14 @@ export function CompactTaskRow({
   const priorityColor = task.priority === 'critical' ? colors.error : colors.warning;
 
   return (
-    <Pressable
+    <MotionPressable subtle
       onPress={onPress}
-      style={({ pressed }) => [
+      style={[
         styles.taskRow,
         showDivider && { borderBottomWidth: 1, borderBottomColor: colors.borderSubtle },
-        pressed && { backgroundColor: colors.elevatedSurface },
       ]}>
       <View style={styles.taskTopMeta}>
-        <Text style={[TYPOGRAPHY.micro, { color: colors.textMuted }]} numberOfLines={1}>
+        <Text style={[TYPOGRAPHY.micro, { color: colors.textMuted, flexShrink: 1, letterSpacing: 0.25 }]} numberOfLines={1}>
           {task.code}
           {project ? ` · ${project.name}` : ''}
         </Text>
@@ -57,10 +56,18 @@ export function CompactTaskRow({
         ) : null}
       </View>
 
-      <Text style={[TYPOGRAPHY.cardHeading, { color: colors.text, marginTop: 4 }]} numberOfLines={2}>
+      <Text style={[TYPOGRAPHY.cardHeading, { color: colors.text, marginTop: 7 }]} numberOfLines={2}>
         {task.title}
       </Text>
 
+      {task.status === 'in_progress' || task.status === 'blocked' ? (
+        <View style={{ flexDirection: 'row', gap: 12, alignItems: 'center', marginTop: 8 }}>
+          <View style={{ flex: 1 }}>
+            <ProgressBar value={task.progress} height={4} color={task.status === 'blocked' ? colors.warning : colors.primary} />
+          </View>
+          <Text style={[TYPOGRAPHY.micro, { color: colors.textSecondary, fontVariant: ['tabular-nums'] }]}>{task.progress}%</Text>
+        </View>
+      ) : null}
       <View style={styles.taskFooter}>
         <StatusBadge status={task.status} />
         <View style={styles.inlineRow}>
@@ -69,14 +76,14 @@ export function CompactTaskRow({
               TYPOGRAPHY.micro,
               { color: overdue ? colors.error : colors.textSecondary, fontVariant: ['tabular-nums'] },
             ]}>
-            {formatHumanDate(task.dueDate)}
+            {overdue ? 'Overdue / ' : ''}{formatHumanDate(task.dueDate)}
           </Text>
           {showAssignee && assignee ? (
             <Avatar name={assignee.name} color={assignee.avatarColor} size={22} />
           ) : null}
         </View>
       </View>
-    </Pressable>
+    </MotionPressable>
   );
 }
 
@@ -265,13 +272,15 @@ export function FocusStatStrip({
           disabled={!item.onPress}
           style={({ pressed }) => [
             styles.statItem,
+            { flexBasis: items.length === 3 ? 88 : 132 },
             { backgroundColor: colors.surface, borderColor: colors.border },
             pressed && item.onPress && { opacity: 0.85 },
           ]}>
+          <View style={{ width: 22, height: 3, borderRadius: 2, backgroundColor: getColor(item.tone), marginBottom: 8 }} />
           <Text style={[TYPOGRAPHY.h2, { color: getColor(item.tone), fontVariant: ['tabular-nums'] }]}>
             {item.value}
           </Text>
-          <Text style={[TYPOGRAPHY.micro, { color: colors.textSecondary, marginTop: 2 }]} numberOfLines={1}>
+          <Text style={[TYPOGRAPHY.micro, { color: colors.textSecondary, marginTop: 2 }]} numberOfLines={2}>
             {item.label}
           </Text>
         </Pressable>
@@ -349,6 +358,7 @@ const styles = StyleSheet.create({
     gap: 8,
   },
   taskFooter: {
+    flexWrap: 'wrap',
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'space-between',
@@ -397,15 +407,17 @@ const styles = StyleSheet.create({
     gap: SPACING.md,
   },
   statStrip: {
+    flexWrap: 'wrap',
     flexDirection: 'row',
     gap: SPACING.sm,
   },
   statItem: {
-    flex: 1,
+    flexGrow: 1,
+    minWidth: 0,
     borderWidth: 1,
     borderRadius: RADII.lg,
     paddingVertical: SPACING.md,
-    paddingHorizontal: SPACING.md,
+    paddingHorizontal: SPACING.sm,
   },
   focusCard: {
     borderWidth: 1.5,

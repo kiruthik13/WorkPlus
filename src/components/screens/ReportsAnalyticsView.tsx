@@ -21,6 +21,7 @@ import { useAppStore } from '@/stores/useAppStore';
 import { getVisibleEmployees, getVisibleTasks } from '@/permissions/rbac';
 import {
   buildTasksCsv,
+  completionTrend,
   computeAnalyticsSnapshot,
   computeProjectHealth,
   generateWeeklySummaryText,
@@ -119,16 +120,6 @@ export function ReportsAnalyticsView() {
     <ScreenContainer>
       <DashboardHeader title="Reports" subtitle="Operational & delivery analytics" showCreate={false} />
 
-      <SegmentedControl
-        value={period}
-        onChange={setPeriod}
-        options={[
-          { value: 'daily', label: 'Daily' },
-          { value: 'weekly', label: 'Weekly' },
-          { value: 'monthly', label: 'Monthly' },
-        ]}
-      />
-
       {/* Consolidated KPI Summary */}
       <View style={styles.section}>
         <KpiGroup
@@ -145,51 +136,51 @@ export function ReportsAnalyticsView() {
         />
       </View>
 
-      {/* Completion Trend */}
-      <View style={styles.section}>
-        <SectionHeader
-          title="Completion Trend"
-          subtitle={`${snapshot.completedTasks} of ${snapshot.totalTasks} countable tasks closed`}
-        />
-        <Card>
-          <TrendSparklineChart
-            data={
-              period === 'daily'
-                ? [4, 6, 5, 8, 9, 7, snapshot.completedTasks]
-                : period === 'weekly'
-                  ? [14, 19, 22, 27, 31, snapshot.completedTasks]
-                  : [38, 45, 52, snapshot.completedTasks]
-            }
-            labels={
-              period === 'daily'
-                ? ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Now']
-                : period === 'weekly'
-                  ? ['W-5', 'W-4', 'W-3', 'W-2', 'W-1', 'Now']
-                  : ['M-3', 'M-2', 'M-1', 'Now']
-            }
+      <View style={{ flexDirection: 'row', flexWrap: 'wrap', columnGap: SPACING.xl }}>
+        <View style={styles.chartColumn}>
+          <SectionHeader
+            title="Completion Trend"
+            subtitle="Completed tasks by recorded completion date"
           />
-        </Card>
-      </View>
+          <Card>
+            <SegmentedControl
+              value={period}
+              onChange={setPeriod}
+              options={[
+                { value: 'daily', label: 'Daily' },
+                { value: 'weekly', label: 'Weekly' },
+                { value: 'monthly', label: 'Monthly' },
+              ]}
+            />
+            <TrendSparklineChart key={period} {...completionTrend(visibleTasks, period)} />
+          </Card>
+        </View>
 
-      {/* Effort & Quality Breakdown */}
-      <View style={styles.section}>
-        <SectionHeader title="Effort & Risk" subtitle="Estimated vs. actual hours" />
-        <Card>
-          <BarComparisonChart
-            items={[
-              { label: 'Estimated Effort', value: snapshot.estimatedHoursTotal, color: colors.primary, suffix: 'h' },
-              { label: 'Actual Logged', value: Math.round(snapshot.actualHoursTotal), color: colors.info, suffix: 'h' },
-              { label: 'Overdue Rate', value: snapshot.overdueRate, color: colors.error, suffix: '%' },
-              { label: 'Blocked Tasks', value: snapshot.blockedTasks, color: colors.warning },
-            ]}
-          />
-        </Card>
+        <View style={styles.chartColumn}>
+          <SectionHeader title="Effort & Risk" subtitle="Estimated vs. actual hours" />
+          <Card>
+            <BarComparisonChart totalTasks={snapshot.totalTasks}
+              items={[
+                { label: 'Estimated Effort', value: snapshot.estimatedHoursTotal, color: colors.primary, suffix: 'h' },
+                { label: 'Actual Logged', value: Math.round(snapshot.actualHoursTotal), color: colors.info, suffix: 'h' },
+                { label: 'Overdue Rate', value: snapshot.overdueRate, color: colors.error, suffix: '%' },
+                { label: 'Blocked Tasks', value: snapshot.blockedTasks, color: colors.warning },
+              ]}
+            />
+          </Card>
+        </View>
+
       </View>
 
       {/* Project Delivery Health */}
       <View style={styles.section}>
         <SectionHeader title="Project Progress" />
         <Card noPadding>
+          {!projectHealth.length && (
+            <Text style={[TYPOGRAPHY.body, { color: colors.textSecondary, padding: SPACING.lg }]}>
+              Link a task to a project to see its delivery progress here.
+            </Text>
+          )}
           {projectHealth.slice(0, 5).map((item, idx, arr) => (
             <ProjectProgressRow
               key={item.project.id}
@@ -252,6 +243,7 @@ export function ReportsAnalyticsView() {
 }
 
 const styles = StyleSheet.create({
+  chartColumn: { flexBasis: 390, flexGrow: 1, flexShrink: 1, minWidth: 0, marginTop: SPACING.xxl },
   section: { marginTop: SPACING.xxl },
   summaryHeader: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'flex-start' },
   summaryInput: {

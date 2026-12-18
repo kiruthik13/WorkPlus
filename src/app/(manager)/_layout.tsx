@@ -4,7 +4,7 @@ import { BarChart3, Briefcase, Home, User, Users } from 'lucide-react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useTheme } from '@/hooks/useTheme';
 import { useResponsiveLayout } from '@/hooks/useResponsiveLayout';
-import { NavItemConfig, ResponsiveAppShell } from '@/components/navigation/ResponsiveAppShell';
+import { NavigationGlass, NavItemConfig, ResponsiveAppShell } from '@/components/navigation/ResponsiveAppShell';
 import { ICON_SIZES } from '@/theme/tokens';
 
 const MANAGER_NAV_ITEMS: NavItemConfig[] = [
@@ -28,20 +28,27 @@ export default function ManagerTabsLayout() {
           headerShown: false,
           tabBarActiveTintColor: colors.primary,
           tabBarInactiveTintColor: colors.textMuted,
+          tabBarBackground: () => <NavigationGlass />,
           tabBarStyle: isTabletOrDesktop
             ? { display: 'none' }
             : {
-                backgroundColor: colors.tabBarBg,
+                backgroundColor: 'transparent',
                 borderTopColor: colors.border,
                 borderTopWidth: 1,
-                height: 54 + bottomPad,
+                height: 62 + bottomPad,
+                marginHorizontal: 8,
+                marginBottom: 6,
+                borderRadius: 24,
+                borderWidth: 1,
+                borderColor: colors.border,
+                boxShadow: '0 3px 18px rgba(48, 29, 15, 0.12)',
                 paddingBottom: bottomPad,
-                paddingTop: 6,
+                paddingTop: 10,
                 elevation: 0,
               },
           tabBarLabelStyle: { fontSize: 11, fontWeight: '600' },
         }}>
-        <Tabs.Screen name="index" options={{ title: 'Home', tabBarIcon: ({ color }) => <Home size={ICON_SIZES.lg} color={color} /> }} />
+        <Tabs.Screen name="index" options={{ title: 'Overview', tabBarIcon: ({ color }) => <Home size={ICON_SIZES.lg} color={color} /> }} />
         <Tabs.Screen name="my-work" options={{ title: 'My Work', tabBarIcon: ({ color }) => <Briefcase size={ICON_SIZES.lg} color={color} /> }} />
         <Tabs.Screen name="teams" options={{ title: 'Teams', tabBarIcon: ({ color }) => <Users size={ICON_SIZES.lg} color={color} /> }} />
         <Tabs.Screen name="reports" options={{ title: 'Reports', tabBarIcon: ({ color }) => <BarChart3 size={ICON_SIZES.lg} color={color} /> }} />

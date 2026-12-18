@@ -1,3 +1,4 @@
+import { createHash } from 'node:crypto';
 import {
   BadRequestException,
   ConflictException,
@@ -57,57 +58,57 @@ export class TasksService {
     private readonly notifications: NotificationsService,
   ) {}
 
-  async list(actor: AuthenticatedActor) {
+  async list(actor: AuthenticatedActor, page?: { limit: number; after?: string; known?: string }) {
     return this.db.withActorTransaction(actor, async (client) => {
       const res = await client.query(
-        `SELECT t.*,
-                COALESCE(ARRAY(SELECT tc.employee_id FROM task_collaborators tc WHERE tc.task_id = t.id), '{}') AS collaborator_ids,
-                COALESCE(ARRAY(SELECT td.depends_on_task_id FROM task_dependencies td WHERE td.task_id = t.id), '{}') AS dependency_ids,
-                COALESCE(ARRAY(SELECT tt.tag FROM task_tags tt WHERE tt.task_id = t.id), '{}') AS tags,
+        `WITH visible AS MATERIALIZED (
+          SELECT * FROM tasks
+          WHERE organization_id = $1 AND is_archived = false
+          ${page ? 'AND id > $2::uuid ORDER BY id LIMIT $3' : ''}
+        )
+        SELECT t.*,
+                COALESCE(ARRAY(SELECT tc.employee_id FROM task_collaborators tc WHERE tc.task_id = t.id ORDER BY tc.employee_id), '{}') AS collaborator_ids,
+                COALESCE(ARRAY(SELECT td.depends_on_task_id FROM task_dependencies td WHERE td.task_id = t.id ORDER BY td.depends_on_task_id), '{}') AS dependency_ids,
+                COALESCE(ARRAY(SELECT tt.tag FROM task_tags tt WHERE tt.task_id = t.id ORDER BY tt.tag), '{}') AS tags,
                 COALESCE(
                   (SELECT json_agg(json_build_object(
                     'id', ta.id, 'file_name', ta.file_name, 'size_bytes', ta.size_bytes,
                     'attachment_type', ta.attachment_type, 'description', ta.description,
                     'uploaded_by', ta.uploaded_by, 'created_at', ta.created_at
-                  ) ORDER BY ta.created_at)
+                  ) ORDER BY ta.created_at, ta.id)
                   FROM task_attachments ta WHERE ta.task_id = t.id),
                   '[]'::json
                 ) AS attachments
-         FROM tasks t
-         WHERE t.organization_id = $1 AND t.is_archived = false
-         ORDER BY t.due_date ASC, t.created_at DESC`,
-        [actor.organizationId],
+         FROM visible t
+         ORDER BY ${page ? 't.id' : 't.due_date ASC, t.created_at DESC, t.id'}`,
+        page
+          ? [actor.organizationId, page.after ?? '00000000-0000-0000-0000-000000000000', page.limit + 1]
+          : [actor.organizationId],
       );
-      return res.rows;
+      if (!page) return res.rows;
+      const items = res.rows.slice(0, page.limit);
+      const next = res.rows.length > page.limit ? items[items.length - 1].id : null;
+      // Include all projected relationships so attachment-only changes invalidate the page.
+      const fingerprint = createHash('sha256').update(JSON.stringify(items)).digest('hex');
+      return { next, fingerprint, items: fingerprint === page.known ? null : items };
     });
   }
 
   async getById(actor: AuthenticatedActor, taskId: string) {
     return this.db.withActorTransaction(actor, async (client) => {
-      const taskRes = await client.query<TaskRow>(
-        `SELECT * FROM tasks WHERE id = $1 AND organization_id = $2`,
+      const result = await client.query(
+        `SELECT t.*,
+          COALESCE((SELECT json_agg(entry) FROM (SELECT id, title, completed, sort_order FROM task_checklists WHERE task_id = t.id ORDER BY sort_order, id) entry), '[]'::json) AS "checklist",
+          COALESCE((SELECT json_agg(entry) FROM (SELECT id, author_id, body, mentions, created_at FROM task_comments WHERE task_id = t.id ORDER BY created_at, id) entry), '[]'::json) AS "comments",
+          COALESCE((SELECT json_agg(entry) FROM (SELECT id, employee_id, logged_minutes, note, logged_at FROM work_logs WHERE task_id = t.id ORDER BY logged_at DESC, id) entry), '[]'::json) AS "workLogs",
+          COALESCE((SELECT json_agg(entry) FROM (SELECT id, reviewer_id, decision, feedback, submitted_at, reviewed_at FROM task_reviews WHERE task_id = t.id ORDER BY reviewed_at DESC, id) entry), '[]'::json) AS "reviewHistory",
+          COALESCE((SELECT json_agg(entry) FROM (SELECT id, actor_id, from_status, to_status, reason, detail, created_at FROM task_status_history WHERE task_id = t.id ORDER BY created_at DESC, id) entry), '[]'::json) AS "activityHistory",
+          COALESCE((SELECT json_agg(entry) FROM (SELECT id, file_name, size_bytes, attachment_type, description, uploaded_by, created_at FROM task_attachments WHERE task_id = t.id ORDER BY created_at, id) entry), '[]'::json) AS "attachments"
+         FROM tasks t WHERE t.id = $1 AND t.organization_id = $2`,
         [taskId, actor.organizationId],
       );
-      if (taskRes.rowCount === 0) {
-        throw new NotFoundException('Task not found or not accessible.');
-      }
-      const [checklists, comments, workLogs, reviews, history, attachments] = await Promise.all([
-        client.query(`SELECT id, title, completed, sort_order FROM task_checklists WHERE task_id = $1 ORDER BY sort_order`, [taskId]),
-        client.query(`SELECT id, author_id, body, mentions, created_at FROM task_comments WHERE task_id = $1 ORDER BY created_at`, [taskId]),
-        client.query(`SELECT id, employee_id, logged_minutes, note, logged_at FROM work_logs WHERE task_id = $1 ORDER BY logged_at DESC`, [taskId]),
-        client.query(`SELECT id, reviewer_id, decision, feedback, submitted_at, reviewed_at FROM task_reviews WHERE task_id = $1 ORDER BY reviewed_at DESC`, [taskId]),
-        client.query(`SELECT id, actor_id, from_status, to_status, reason, detail, created_at FROM task_status_history WHERE task_id = $1 ORDER BY created_at DESC`, [taskId]),
-        client.query(`SELECT id, file_name, size_bytes, attachment_type, description, uploaded_by, created_at FROM task_attachments WHERE task_id = $1 ORDER BY created_at`, [taskId]),
-      ]);
-      return {
-        ...taskRes.rows[0],
-        checklist: checklists.rows,
-        comments: comments.rows,
-        workLogs: workLogs.rows,
-        reviewHistory: reviews.rows,
-        activityHistory: history.rows,
-        attachments: attachments.rows,
-      };
+      if (!result.rows.length) throw new NotFoundException('Task not found or not accessible.');
+      return result.rows[0];
     });
   }
 
@@ -474,12 +475,30 @@ export class TasksService {
   ) {
     return this.db.withActorTransaction(actor, async (client) => {
       const existing = await client.query<TaskRow>(
-        `SELECT * FROM tasks WHERE id = $1 AND organization_id = $2 FOR UPDATE`,
+        `SELECT tasks.*, due_date::text AS due_date FROM tasks WHERE id = $1 AND organization_id = $2 FOR UPDATE`,
         [taskId, actor.organizationId],
       );
       const task = existing.rows[0];
       if (!task) throw new NotFoundException('Task not found.');
 
+      if (dto.version !== undefined && task.version !== dto.version) {
+        // A response may have been lost after commit. Acknowledge only the exact
+        // requested state at the immediately following version, without a second write.
+        const expected = [
+          [dto.title?.trim(), task.title],
+          [dto.description?.trim(), task.description],
+          [dto.priority, task.priority],
+          [dto.dueDate, task.due_date],
+          [dto.estimatedMinutes, task.estimated_minutes],
+          [dto.progressPercent, task.progress_percent],
+          [dto.visibility, task.visibility],
+          [dto.isArchived, task.is_archived],
+        ].filter(([value]) => value != null);
+        if (task.version === dto.version + 1 && expected.length && expected.every(([value, actual]) => value === actual)) {
+          return task;
+        }
+        throw new ConflictException('This task changed. Refresh and review your edits before saving.');
+      }
       const updated = await client.query<TaskRow>(
         `UPDATE tasks
          SET title = COALESCE($1, title),

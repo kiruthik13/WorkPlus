@@ -1,6 +1,6 @@
 import React from 'react';
-import { Pressable, StyleSheet, Text, View } from 'react-native';
-import { Avatar, StatusBadge } from '@/components/ui/Primitives';
+import { StyleSheet, Text, View } from 'react-native';
+import { MotionPressable, Avatar, ProgressBar, StatusBadge } from '@/components/ui/Primitives';
 import { useTheme } from '@/hooks/useTheme';
 import { Employee, Project, Task } from '@/types/domain';
 import { SPACING, TYPOGRAPHY } from '@/theme/tokens';
@@ -30,23 +30,22 @@ export function TaskCard({
   const priorityColor = task.priority === 'critical' ? colors.error : colors.warning;
 
   return (
-    <Pressable
+    <MotionPressable subtle
       onPress={onPress}
-      style={({ pressed }) => [
+      style={[
         styles.row,
         {
           backgroundColor: colors.surface,
           borderColor: colors.border,
           borderWidth: showDivider ? 0 : 1,
-          borderRadius: showDivider ? 0 : 14,
+          borderRadius: showDivider ? 0 : 18,
           marginBottom: showDivider ? 0 : SPACING.md,
           borderBottomWidth: showDivider ? 1 : 1,
           borderBottomColor: showDivider ? colors.borderSubtle : colors.border,
         },
-        pressed && { opacity: 0.85 },
       ]}>
       <View style={styles.topLine}>
-        <Text style={[TYPOGRAPHY.micro, { color: colors.textMuted }]} numberOfLines={1}>
+        <Text style={[TYPOGRAPHY.micro, { color: colors.textMuted, flexShrink: 1, letterSpacing: 0.25 }]} numberOfLines={1}>
           {task.code}
           {project ? ` · ${project.name}` : ''}
         </Text>
@@ -58,26 +57,34 @@ export function TaskCard({
         ) : null}
       </View>
 
-      <Text style={[TYPOGRAPHY.cardHeading, { color: colors.text, marginTop: 4 }]} numberOfLines={2}>
+      <Text style={[TYPOGRAPHY.cardHeading, { color: colors.text, marginTop: 7 }]} numberOfLines={2}>
         {task.title}
       </Text>
 
+      {task.status === 'in_progress' || task.status === 'blocked' ? (
+        <View style={{ flexDirection: 'row', gap: 12, alignItems: 'center', marginTop: 8 }}>
+          <View style={{ flex: 1 }}>
+            <ProgressBar value={task.progress} height={4} color={task.status === 'blocked' ? colors.warning : colors.primary} />
+          </View>
+          <Text style={[TYPOGRAPHY.micro, { color: colors.textSecondary, fontVariant: ['tabular-nums'] }]}>{task.progress}%</Text>
+        </View>
+      ) : null}
       <View style={styles.bottomLine}>
         <StatusBadge status={task.status} />
         <View style={styles.metaRight}>
           <Text style={[TYPOGRAPHY.caption, { color: overdue ? colors.error : colors.textSecondary, fontVariant: ['tabular-nums'] }]}>
-            {formatHumanDate(task.dueDate)}
+            {overdue ? 'Overdue / ' : ''}{formatHumanDate(task.dueDate)}
           </Text>
           {showAssignee && assignee ? <Avatar name={assignee.name} color={assignee.avatarColor} size={22} /> : null}
         </View>
       </View>
-    </Pressable>
+    </MotionPressable>
   );
 }
 
 const styles = StyleSheet.create({
   row: {
-    paddingVertical: SPACING.md,
+    paddingVertical: SPACING.lg,
     paddingHorizontal: SPACING.lg,
   },
   topLine: {
@@ -97,6 +104,7 @@ const styles = StyleSheet.create({
     borderRadius: 3,
   },
   bottomLine: {
+    flexWrap: 'wrap',
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'space-between',

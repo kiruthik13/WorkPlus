@@ -203,7 +203,7 @@ describe('Deep Audit: Hierarchy, Reviewer Routing, Reopened Progress & Numeric V
     expect(reopened.data?.activityHistory[0]?.detail).toContain('Previously completed');
   });
 
-  it('17. rejects NaN and Infinity effort values in createTask, updateTask, and addWorkLog', () => {
+  it('17. rejects NaN and Infinity effort values in createTask, updateTask, and addWorkLog', async () => {
     useAppStore.getState().loginWithDemoAccount('emp-mgr-1', true);
     expect(
       useAppStore.getState().createTask({
@@ -223,9 +223,9 @@ describe('Deep Audit: Hierarchy, Reviewer Routing, Reopened Progress & Numeric V
       }).ok,
     ).toBe(false);
 
-    expect(useAppStore.getState().updateTask('task-ob-parent', { estimatedHours: Infinity }).ok).toBe(false);
+    expect((await useAppStore.getState().updateTask('task-ob-parent', { estimatedHours: Infinity })).ok).toBe(false);
     expect(useAppStore.getState().addWorkLog('task-ob-parent', Infinity, 'Invalid').ok).toBe(false);
-    expect(useAppStore.getState().updateTask('task-ob-parent', { progress: 150 }).ok).toBe(false);
+    expect((await useAppStore.getState().updateTask('task-ob-parent', { progress: 150 })).ok).toBe(false);
   });
 
   it('18. validates task reassignment permissions, inactive rejection, and dual notifications', () => {
@@ -264,6 +264,6 @@ describe('Deep Audit: Hierarchy, Reviewer Routing, Reopened Progress & Numeric V
 
     // Intranet restriction blocks mutations
     useAppStore.getState().setNetworkAuthorized(false);
-    expect(useAppStore.getState().updateTask(created.data!.id, { title: 'Blocked' }).ok).toBe(false);
+    expect((await useAppStore.getState().updateTask(created.data!.id, { title: 'Blocked' })).ok).toBe(false);
   });
 });

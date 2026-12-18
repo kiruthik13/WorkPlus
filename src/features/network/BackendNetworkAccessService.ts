@@ -49,7 +49,7 @@ export class BackendNetworkAccessService implements NetworkAccessService {
       const expectedIdentity =
         process.env.EXPO_PUBLIC_EXPECTED_SERVER_IDENTITY ?? 'workpulse-intranet-v1';
 
-      if (res.serverIdentity && res.serverIdentity !== expectedIdentity) {
+      if (res.serverIdentity !== expectedIdentity) {
         return {
           state: 'SERVER_IDENTITY_INVALID',
           scenario: 'invalid_server_identity',
@@ -61,7 +61,7 @@ export class BackendNetworkAccessService implements NetworkAccessService {
         };
       }
 
-      if (res.status !== 'AUTHORIZED_NETWORK') {
+      if (res.status !== 'AUTHORIZED_NETWORK' || res.databaseReachable !== true) {
         return {
           state: 'SERVER_UNREACHABLE',
           scenario: 'internal_server_failure',

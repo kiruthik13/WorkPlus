@@ -17,7 +17,7 @@ export function useBackendTasksQuery() {
   const activeUserId = useAppStore((s) => s.activeUserId);
 
   return useQuery({
-    queryKey: workpulseQueryKeys.tasks,
+    queryKey: [...workpulseQueryKeys.tasks, activeUserId],
     queryFn: ({ signal }) => apiRequest<unknown[]>('/tasks', { signal }),
     enabled: isBackendApiEnabled() && networkAuthorized && Boolean(activeUserId),
   });
@@ -28,7 +28,7 @@ export function useBackendAnalyticsQuery() {
   const activeUserId = useAppStore((s) => s.activeUserId);
 
   return useQuery({
-    queryKey: workpulseQueryKeys.analyticsOverview,
+    queryKey: [...workpulseQueryKeys.analyticsOverview, activeUserId],
     queryFn: ({ signal }) =>
       apiRequest<{
         totalCountableTasks: number;

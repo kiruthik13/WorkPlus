@@ -1,6 +1,6 @@
 import { Employee, Project, Task, Team } from '@/types/domain';
 import { calculateEmployeeWorkload } from '@/features/workload/workloadEngine';
-import { differenceInHours, isBefore, isToday, parseISO, startOfDay } from 'date-fns';
+import { format, startOfWeek, startOfMonth, subDays, subWeeks, subMonths, differenceInHours, isBefore, isToday, parseISO, startOfDay } from 'date-fns';
 
 /**
  * Returns leaf/countable tasks so parent tasks and their subtasks are never double-counted
@@ -41,6 +41,26 @@ export interface AnalyticsSnapshot {
   firstPassApprovalRate: number;
   avgReviewTurnaroundHours: number;
   avgTeamUtilizationPct: number;
+}
+
+export function completionTrend(tasks: Task[], period: 'daily' | 'weekly' | 'monthly', now = new Date()) {
+  const daily = period === 'daily';
+  const weekly = period === 'weekly';
+  const bucket = (date: Date) => daily ? startOfDay(date)
+    : weekly ? startOfWeek(date, { weekStartsOn: 1 }) : startOfMonth(date);
+  const subtract = daily ? subDays : weekly ? subWeeks : subMonths;
+  const count = daily ? 7 : 6;
+  const dates = Array.from({ length: count }, (_, i) => bucket(subtract(now, count - i - 1)));
+  const data = dates.map(() => 0);
+  for (const task of getCountableTasks(tasks)) {
+    if (task.status !== 'completed' || !task.completedAt) continue;
+    const date = parseISO(task.completedAt);
+    if (date > now || date < dates[0]) continue;
+    const key = bucket(date).getTime();
+    const index = dates.findIndex((d) => d.getTime() === key);
+    if (index >= 0) data[index]++;
+  }
+  return { data, labels: dates.map((d) => format(d, daily ? 'EEE' : weekly ? 'MMM d' : 'MMM')) };
 }
 
 export function computeAnalyticsSnapshot(

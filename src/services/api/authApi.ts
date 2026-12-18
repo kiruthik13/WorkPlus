@@ -1,4 +1,4 @@
-import { apiRequest, isBackendApiEnabled } from './apiClient';
+import { ApiError, apiRequest, isBackendApiEnabled } from './apiClient';
 import { clearAllProtectedCaches } from './queryClient';
 import { clearSessionTokens, loadSessionTokens, saveSessionTokens } from './tokenStorage';
 import { Role } from '@/types/domain';
@@ -47,8 +47,8 @@ export async function restoreBackendSession(): Promise<BackendAuthenticatedActor
   if (!tokens?.accessToken) return null;
   try {
     return await apiRequest<BackendAuthenticatedActor>('/auth/me');
-  } catch {
-    await clearSessionTokens();
+  } catch (error) {
+    if (error instanceof ApiError && [401, 403].includes(error.status)) await clearSessionTokens();
     clearAllProtectedCaches();
     return null;
   }

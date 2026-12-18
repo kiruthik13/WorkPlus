@@ -1,9 +1,6 @@
-import React, { useMemo } from 'react';
-import { StyleSheet, View } from 'react-native';
-import { router } from 'expo-router';
-import { format } from 'date-fns';
-import { Plus, UserPlus } from 'lucide-react-native';
+import { DeliveryOverview } from '@/components/charts/Charts';
 import {
+  DashboardSkeleton,
   AttentionRow,
   Card,
   KpiGroup,
@@ -12,6 +9,12 @@ import {
   ScreenContainer,
   SectionHeader,
 } from '@/components/ui/Primitives';
+import React, { useMemo } from 'react';
+import { StyleSheet, View } from 'react-native';
+import { router } from 'expo-router';
+import { format } from 'date-fns';
+import { Plus, UserPlus } from 'lucide-react-native';
+
 import { DashboardHeader } from '@/components/dashboard/DashboardHeader';
 import { TaskCard } from '@/components/tasks/TaskCard';
 import { useDashboardIntelligence } from '@/features/intelligence/hooks/useIntelligence';
@@ -33,7 +36,7 @@ export default function TeamLeadDashboardScreen() {
   const tasks = useAppStore((s) => s.tasks);
 
   const actor = employees.find((e) => e.id === activeUserId);
-  const { data: intel } = useDashboardIntelligence();
+  const { data: intel, loading: loadingInsights } = useDashboardIntelligence();
   const myTeam = useMemo(() => teams.find((t) => t.id === actor?.teamId), [teams, actor?.teamId]);
   const teamMembers = useMemo(
     () => employees.filter((e) => e.teamId === actor?.teamId && e.isActive),
@@ -62,9 +65,11 @@ export default function TeamLeadDashboardScreen() {
   return (
     <ScreenContainer>
       <DashboardHeader
+        dashboard
         title={`Hi, ${actor.name.split(' ')[0]}`}
         subtitle={`${format(new Date(), 'EEEE, MMM d')} • ${myTeam?.name ?? 'Team Lead'}`}
       />
+      <View style={{ marginBottom: 16 }}><DeliveryOverview tasks={visibleTasks} compact /></View>
 
       <View style={styles.section}>
         <KpiGroup
@@ -98,7 +103,7 @@ export default function TeamLeadDashboardScreen() {
         />
       </View>
 
-      {intel ? (
+      {loadingInsights && !intel ? <DashboardSkeleton /> : intel ? (
         <View style={styles.section}>
           <DeliveryPulseBar pulse={intel.deliveryPulse} title="Team Execution Pulse" />
           <DailyBriefCard brief={intel.dailyBrief} />

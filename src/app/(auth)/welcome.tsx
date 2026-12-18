@@ -1,7 +1,8 @@
+import { WorkPulseLogo } from '@/components/brand/WorkPulseLogo';
 import React from 'react';
 import { StyleSheet, Text, View } from 'react-native';
 import { router } from 'expo-router';
-import { Activity, ArrowRight, BarChart3, Layers, ShieldCheck } from 'lucide-react-native';
+import { ArrowRight, BarChart3, Layers, ShieldCheck } from 'lucide-react-native';
 import { Card, ListRow, PrimaryButton, ScreenContainer } from '@/components/ui/Primitives';
 import { useTheme } from '@/hooks/useTheme';
 import { ICON_SIZES, SPACING, TYPOGRAPHY } from '@/theme/tokens';
@@ -13,11 +14,11 @@ export default function WelcomeScreen() {
     <ScreenContainer>
       <View style={styles.brandBlock}>
         <View style={[styles.logoBox, { backgroundColor: colors.primarySoft }]}>
-          <Activity size={26} color={colors.primary} strokeWidth={2.2} />
+          <WorkPulseLogo size={30} showWordmark={false} />
         </View>
         <Text style={[TYPOGRAPHY.pageTitle, { color: colors.text, marginTop: SPACING.lg }]}>WorkPulse</Text>
         <Text style={[TYPOGRAPHY.body, { color: colors.textSecondary, marginTop: SPACING.sm }]}>
-          Calm, structured task orchestration, team capacity intelligence, and delivery clarity for engineering organizations.
+          Plan the work, balance team workloads and see what needs attention.
         </Text>
       </View>
 

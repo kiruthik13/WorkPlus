@@ -1,5 +1,7 @@
+import { GlassView, isGlassEffectAPIAvailable, isLiquidGlassAvailable } from 'expo-glass-effect';
+import { LinearGradient } from 'expo-linear-gradient';
 import React, { useState } from 'react';
-import { Pressable, StyleSheet, Text, View } from 'react-native';
+import { Platform, Pressable, StyleSheet, Text, View, ViewStyle } from 'react-native';
 import { router, usePathname } from 'expo-router';
 import { PanelLeftClose, PanelLeftOpen } from 'lucide-react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
@@ -10,6 +12,26 @@ import { Avatar } from '@/components/ui/Primitives';
 import { WorkPulseLogo } from '@/components/brand/WorkPulseLogo';
 import { ROLE_SHORT_LABELS } from '@/constants/labels';
 import { ICON_SIZES, RADII, SPACING, TYPOGRAPHY } from '@/theme/tokens';
+
+const webFrost = Platform.OS === 'web'
+  ? ({ backdropFilter: 'blur(22px) saturate(145%)' } as ViewStyle)
+  : undefined;
+
+export function NavigationGlass() {
+  const { isDark } = useTheme();
+  const surface = [StyleSheet.absoluteFill, { borderRadius: 24 }];
+  if (Platform.OS === 'ios' && isGlassEffectAPIAvailable() && isLiquidGlassAvailable()) {
+    return <GlassView pointerEvents="none" style={surface} colorScheme={isDark ? 'dark' : 'light'} glassEffectStyle="regular" />;
+  }
+  return (
+    <LinearGradient
+      pointerEvents="none"
+      style={[surface, webFrost]}
+      colors={isDark ? ['rgba(54,49,46,0.96)', 'rgba(29,28,27,0.94)'] : ['rgba(255,255,255,0.97)', 'rgba(255,246,239,0.91)']}
+      start={{ x: 0.15, y: 0 }} end={{ x: 0.92, y: 1 }}
+    />
+  );
+}
 
 export interface NavItemConfig {
   name: string;
@@ -57,13 +79,14 @@ export function ResponsiveAppShell({
 
   return (
     <View style={[styles.shell, { backgroundColor: colors.background }]}>
-      {/* Midnight Navigation Sidebar */}
+      {/* Workspace navigation */}
       <View
         style={[
           styles.sidebar,
           {
             width: sidebarWidth,
             backgroundColor: colors.sidebarBg,
+            borderRightWidth: 1, borderRightColor: colors.border,
             paddingTop: Math.max(SPACING.xl, insets.top + 12),
             paddingBottom: Math.max(SPACING.lg, insets.bottom + 12),
           },
@@ -74,7 +97,7 @@ export function ResponsiveAppShell({
             size={28}
             showWordmark={!effectiveCollapsed}
             textColor={colors.sidebarText}
-            accentColor={colors.primary}
+            accentColor={colors.accent}
           />
           {!isTablet ? (
             <Pressable
@@ -106,19 +129,22 @@ export function ResponsiveAppShell({
                   return (
                     <Pressable
                       key={item.name}
+                      accessibilityLabel={item.label}
+                      accessibilityRole="button"
+                      accessibilityState={{ selected: active }}
                       onPress={() => router.replace(item.href as never)}
                       style={({ pressed }) => [
                         styles.navItem,
                         effectiveCollapsed && styles.navItemCollapsed,
-                        active && { backgroundColor: colors.primary },
+                        active && { backgroundColor: colors.primarySoft },
                         !active && pressed && { backgroundColor: colors.sidebarSurface },
                       ]}>
-                      {item.icon(active ? '#FFFFFF' : colors.sidebarMuted, ICON_SIZES.md)}
+                      {item.icon(active ? colors.primary : colors.sidebarMuted, ICON_SIZES.md)}
                       {!effectiveCollapsed ? (
                         <Text
                           style={[
                             TYPOGRAPHY.bodyMedium,
-                            { color: active ? '#FFFFFF' : colors.sidebarMuted, fontWeight: active ? '600' : '500' },
+                            { color: active ? colors.primary : colors.sidebarMuted, fontWeight: active ? '600' : '500' },
                           ]}
                           numberOfLines={1}>
                           {item.label}

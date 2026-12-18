@@ -1,9 +1,6 @@
-import React, { useMemo, useState } from 'react';
-import { StyleSheet, View } from 'react-native';
-import { router } from 'expo-router';
-import { format } from 'date-fns';
-import { BarChart3, CheckCircle2, Plus } from 'lucide-react-native';
+import { DeliveryOverview } from '@/components/charts/Charts';
 import {
+  DashboardSkeleton,
   Card,
   EmployeeListRow,
   EmptyState,
@@ -13,6 +10,12 @@ import {
   SectionHeader,
   SegmentedControl,
 } from '@/components/ui/Primitives';
+import React, { useMemo, useState } from 'react';
+import { StyleSheet, View } from 'react-native';
+import { router } from 'expo-router';
+import { format } from 'date-fns';
+import { BarChart3, CheckCircle2, Plus } from 'lucide-react-native';
+
 import {
   ActionQueueRow,
   CompactTaskRow,
@@ -43,7 +46,7 @@ export default function ManagerDashboardScreen() {
 
   const actor = employees.find((e) => e.id === activeUserId);
   const [mode, setMode] = useState<'management' | 'my_work'>('management');
-  const { data: intel } = useDashboardIntelligence();
+  const { data: intel, loading: loadingInsights } = useDashboardIntelligence();
 
   const managedTeams = useMemo(
     () => (actor ? teams.filter((t) => actor.managedTeamIds.includes(t.id)) : []),
@@ -200,10 +203,12 @@ export default function ManagerDashboardScreen() {
   return (
     <ScreenContainer>
       <DashboardHeader
+        dashboard
         title="Management Hub"
         subtitle={`${format(new Date(), 'EEEE, MMM d')} · ${actor.name}`}
         profileHref="/(manager)/profile"
       />
+      <View style={{ marginBottom: 16 }}><DeliveryOverview tasks={mode === 'management' ? managedTasks : myPersonalTasks} compact /></View>
 
       <SegmentedControl
         value={mode}
@@ -272,7 +277,7 @@ export default function ManagerDashboardScreen() {
             </View>
           ) : (
             <View>
-              {intel ? (
+              {loadingInsights && !intel ? <DashboardSkeleton /> : intel ? (
                 <View style={{ marginBottom: SPACING.md }}>
                   <DeliveryPulseBar pulse={intel.deliveryPulse} title="Team Delivery Pulse" />
                   <SectionHeader

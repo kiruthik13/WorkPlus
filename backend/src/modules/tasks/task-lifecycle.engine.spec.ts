@@ -1,3 +1,5 @@
+import { TasksService } from './tasks.service';
+import { TasksController } from './tasks.controller';
 import { BadRequestException, ForbiddenException } from '@nestjs/common';
 import { validateTaskTransition } from './task-lifecycle.engine';
 import { AuthenticatedActor } from '../../common/types/domain.types';
@@ -144,5 +146,56 @@ describe('TaskLifecycleEngine', () => {
         checklistDone: 0,
       }),
     ).toThrow(BadRequestException);
+  });
+});
+
+describe('Task synchronization', () => {
+  const query = jest.fn();
+  const db = { withActorTransaction: (_actor: AuthenticatedActor, run: (client: { query: typeof query }) => unknown) => run({ query }) };
+  const tasks = new TasksService(db as never, {} as never, {} as never);
+  const controller = new TasksController(tasks);
+  const first = '00000000-0000-4000-8000-000000000001';
+  const second = '00000000-0000-4000-8000-000000000002';
+  beforeEach(() => query.mockReset());
+
+  it('bounds page sizes and rejects malformed cursors before accessing the database', () => {
+    expect(() => controller.list(memberActor, '201')).toThrow(BadRequestException);
+    expect(() => controller.list(memberActor, '10', 'bad')).toThrow(BadRequestException);
+    expect(query).not.toHaveBeenCalled();
+  });
+
+  it('returns a cursor, suppresses unchanged payloads and detects attachment changes', async () => {
+    const rows = [{ id: first, attachments: [] }, { id: second }];
+    query.mockResolvedValue({ rows });
+    const page = await controller.list(memberActor, '1');
+    expect(page).toMatchObject({ items: [rows[0]], next: first });
+    if (Array.isArray(page)) throw new Error('Expected page');
+    expect(await controller.list(memberActor, '1', undefined, page.fingerprint)).toMatchObject({ items: null, next: first });
+    query.mockResolvedValueOnce({ rows: [{ id: first, attachments: [{ id: 'new' }] }] });
+    expect(await controller.list(memberActor, '1', undefined, page.fingerprint)).toMatchObject({ items: [{ id: first }], next: null });
+    await controller.list(memberActor, '1', first);
+    expect(query).toHaveBeenLastCalledWith(expect.stringContaining('ORDER BY id LIMIT'), ['org-1', first, 2]);
+    expect(await controller.list(memberActor)).toEqual(rows);
+  });
+
+  it('rejects stale edits before updating or auditing', async () => {
+    query.mockResolvedValueOnce({ rows: [{ id: first, version: 4 }] });
+    await expect(tasks.updateTask(memberActor, first, { version: 3, title: 'Old edit' })).rejects.toThrow('changed');
+    expect(query).toHaveBeenCalledTimes(1);
+  });
+
+  it('acknowledges an already committed retry without a second update', async () => {
+    const saved = { id: first, title: 'Saved', due_date: '2026-12-31', version: 5 };
+    query.mockResolvedValueOnce({ rows: [saved] });
+    await expect(tasks.updateTask(memberActor, first, {
+      title: 'Saved', dueDate: '2026-12-31', version: 4,
+    })).resolves.toEqual(saved);
+    expect(query).toHaveBeenCalledTimes(1);
+  });
+
+  it('fetches details in a single actor-scoped query', async () => {
+    query.mockResolvedValueOnce({ rows: [{ id: first, comments: [] }] });
+    expect(await tasks.getById(memberActor, first)).toEqual({ id: first, comments: [] });
+    expect(query).toHaveBeenCalledTimes(1);
   });
 });

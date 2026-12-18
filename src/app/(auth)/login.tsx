@@ -1,3 +1,4 @@
+import { WorkPulseLogo } from '@/components/brand/WorkPulseLogo';
 import React, { useState } from 'react';
 import {
   KeyboardAvoidingView,
@@ -116,9 +117,7 @@ export default function LoginScreen() {
           </Pressable>
           <View style={styles.flex}>
             <Text style={[TYPOGRAPHY.screenTitle, { color: colors.text }]}>Sign In</Text>
-            <Text style={[TYPOGRAPHY.caption, { color: colors.textSecondary }]}>
-              WorkPulse Enterprise Workspace
-            </Text>
+            <WorkPulseLogo size={18} textColor={colors.text} accentColor={colors.accent} />
           </View>
           <NetworkStatusIndicator onPress={isSimulatorEnabled ? () => setNetworkSimVisible(true) : undefined} />
         </View>

@@ -1,16 +1,18 @@
-import React, { useEffect, useMemo, useState } from 'react';
-import { StyleSheet, Text, View } from 'react-native';
-import { router } from 'expo-router';
-import { format } from 'date-fns';
-import { CheckCircle2, Pause, Play, Plus, Send, Square } from 'lucide-react-native';
+import { DeliveryOverview } from '@/components/charts/Charts';
 import {
+  DashboardSkeleton,
   Card,
   ListRow,
   PrimaryButton,
-  ProgressBar,
   ScreenContainer,
   SectionHeader,
 } from '@/components/ui/Primitives';
+import React, { useEffect, useMemo, useState } from 'react';
+import { StyleSheet, View } from 'react-native';
+import { router } from 'expo-router';
+import { format } from 'date-fns';
+import { CheckCircle2, Pause, Play, Plus, Send, Square } from 'lucide-react-native';
+
 import { CompactTaskRow, FocusStatStrip, FocusTaskCard } from '@/components/ui/V3Primitives';
 import { DashboardHeader } from '@/components/dashboard/DashboardHeader';
 import { useDashboardIntelligence } from '@/features/intelligence/hooks/useIntelligence';
@@ -23,7 +25,7 @@ import { getVisibleTasks } from '@/permissions/rbac';
 import { isTaskDueToday } from '@/features/analytics/analyticsEngine';
 import { groupTasksByActionability } from '@/features/tasks/taskGrouping';
 import { Task } from '@/types/domain';
-import { ICON_SIZES, SPACING, TYPOGRAPHY } from '@/theme/tokens';
+import { ICON_SIZES, SPACING } from '@/theme/tokens';
 
 function formatTimer(seconds: number): string {
   const hrs = Math.floor(seconds / 3600);
@@ -56,7 +58,7 @@ export default function TeamMemberDashboardScreen() {
   }, [activeTimer?.isRunning]);
 
   const actor = employees.find((e) => e.id === activeUserId);
-  const { data: intel } = useDashboardIntelligence();
+  const { data: intel, loading: loadingInsights } = useDashboardIntelligence();
   const myTeam = useMemo(() => teams.find((t) => t.id === actor?.teamId), [teams, actor?.teamId]);
   const visibleTasks = useMemo(
     () => (actor ? getVisibleTasks(actor, tasks, employees, teams).filter((t) => !t.isArchived) : []),
@@ -121,8 +123,6 @@ export default function TeamMemberDashboardScreen() {
   if (!actor) return null;
 
   const completedCount = grouped.completed.length;
-  const totalAssigned = myTasks.length;
-  const overallCompletionPct = totalAssigned > 0 ? Math.round((completedCount / totalAssigned) * 100) : 0;
 
   const timerSeconds = activeTimer
     ? activeTimer.accumulatedSeconds +
@@ -234,7 +234,7 @@ export default function TeamMemberDashboardScreen() {
 
   const queueSections = (
     <View>
-      {intel ? (
+      {loadingInsights && !intel ? <DashboardSkeleton /> : intel ? (
         <View style={{ marginBottom: SPACING.md }}>
           <DailyBriefCard brief={intel.dailyBrief} />
           <PrimaryButton
@@ -302,10 +302,12 @@ export default function TeamMemberDashboardScreen() {
   return (
     <ScreenContainer>
       <DashboardHeader
+        dashboard
         title={`Hello, ${actor.name.split(' ')[0]}`}
         subtitle={`${format(new Date(), 'EEEE, MMM d')} · ${myTeam?.name ?? 'Focus Mode'}`}
         profileHref="/(member)/profile"
       />
+      <View style={{ marginBottom: 16 }}><DeliveryOverview tasks={myTasks} compact /></View>
 
       {/* Accurate Overall & Daily Summary */}
       <View style={styles.section}>
@@ -316,17 +318,7 @@ export default function TeamMemberDashboardScreen() {
             { label: 'In Review', value: grouped.awaitingReview.length, tone: 'neutral' },
           ]}
         />
-        <Card style={{ marginTop: SPACING.md }}>
-          <View style={styles.summaryTop}>
-            <Text style={[TYPOGRAPHY.captionMedium, { color: colors.text }]}>
-              Overall Assigned Completion
-            </Text>
-            <Text style={[TYPOGRAPHY.captionMedium, { color: colors.textSecondary, fontVariant: ['tabular-nums'] }]}>
-              {completedCount}/{totalAssigned} closed ({overallCompletionPct}%)
-            </Text>
-          </View>
-          <ProgressBar value={overallCompletionPct} color={colors.success} height={5} />
-        </Card>
+
       </View>
 
       {isDesktop ? (
@@ -386,7 +378,6 @@ export default function TeamMemberDashboardScreen() {
 
 const styles = StyleSheet.create({
   section: { marginBottom: SPACING.xxl },
-  summaryTop: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', marginBottom: 8 },
   timerBtns: { flexDirection: 'row', gap: SPACING.sm },
   desktopCols: { flexDirection: 'row', alignItems: 'flex-start', gap: SPACING.xxl },
 });

@@ -83,6 +83,9 @@ export default function TaskDetailScreen() {
   const projects = useAppStore((s) => s.projects);
   const tasks = useAppStore((s) => s.tasks);
   const transitionTaskStatus = useAppStore((s) => s.transitionTaskStatus);
+  const draft = useAppStore(s => s.editConflicts.find(edit => edit.taskId === id)?.body);
+  const discardEdit = useAppStore(s => s.discardEdit);
+  const [editVersion, setEditVersion] = useState<number>();
   const updateTask = useAppStore((s) => s.updateTask);
   const toggleChecklistItem = useAppStore((s) => s.toggleChecklistItem);
   const addWorkLog = useAppStore((s) => s.addWorkLog);
@@ -204,6 +207,8 @@ export default function TaskDetailScreen() {
     showToast({ type: 'success', title: 'Screenshot Attached', message: fileName });
   };
   const [editModalVisible, setEditModalVisible] = useState(false);
+  const [savingEdit, setSavingEdit] = useState(false);
+  const [editError, setEditError] = useState('');
   const [editTitle, setEditTitle] = useState('');
   const [editDesc, setEditDesc] = useState('');
   const [editDue, setEditDue] = useState('');
@@ -395,25 +400,27 @@ export default function TaskDetailScreen() {
 
   return (
     <ScreenContainer>
-      {/* Compact Navigation Header */}
-      <View style={styles.topBar}>
-        <Pressable onPress={() => router.back()} hitSlop={10} style={styles.backBtn}>
-          <ArrowLeft size={ICON_SIZES.lg} color={colors.text} />
-        </Pressable>
-        <View style={{ flex: 1 }}>
-          <Text style={[TYPOGRAPHY.caption, { color: colors.textSecondary }]}>
-            {task.code} • {project?.name ?? 'Project'}
-          </Text>
-          <Text style={[TYPOGRAPHY.screenTitle, { color: colors.text, marginTop: 2 }]} numberOfLines={2}>
-            {task.title}
-          </Text>
+      <View style={{ backgroundColor: colors.surface, borderRadius: 20, borderWidth: 1, borderColor: colors.border, padding: 16, marginBottom: 14 }}>
+        <View style={styles.topBar}>
+          <Pressable accessibilityRole="button" accessibilityLabel="Go back" onPress={() => router.back()} hitSlop={10}
+            style={[styles.backBtn, { backgroundColor: colors.primarySoft, borderRadius: 14 }]}>
+            <ArrowLeft size={ICON_SIZES.lg} color={colors.text} />
+          </Pressable>
+          <View style={{ flex: 1 }}>
+            <Text style={[TYPOGRAPHY.caption, { color: colors.textSecondary }]}>
+              {task.code} • {project?.name ?? 'Project'}
+            </Text>
+            <Text style={[TYPOGRAPHY.screenTitle, { color: colors.text, marginTop: 6 }]}>
+              {task.title}
+            </Text>
+          </View>
         </View>
-      </View>
 
-      <View style={styles.badgeStrip}>
-        <StatusBadge status={task.status} />
-        <PriorityBadge priority={task.priority} />
-        {task.requiresReview ? <Badge label="Review Gate" tone="purple" /> : null}
+        <View style={[styles.badgeStrip, { flexWrap: 'wrap', marginBottom: 0 }]}>
+          <StatusBadge status={task.status} />
+          <PriorityBadge priority={task.priority} />
+          {task.requiresReview ? <Badge label="Review Gate" tone="purple" /> : null}
+        </View>
       </View>
 
       <View style={{ flexDirection: 'row', gap: 8, marginBottom: SPACING.md }}>
@@ -558,6 +565,21 @@ export default function TaskDetailScreen() {
               ) : null}
             </View>
 
+            {editable && draft && (
+              <View style={{ backgroundColor: colors.warningSoft, padding: SPACING.md, borderRadius: 12, gap: 8 }}>
+                <Text style={[TYPOGRAPHY.bodyMedium, { color: colors.text }]}>A queued edit could not sync. Review your draft against the latest task before saving.</Text>
+                <PrimaryButton title="Review draft" onPress={() => {
+                  setEditVersion(task.version);
+                  setEditTitle(draft.title ?? task.title);
+                  setEditDesc(draft.description ?? task.description);
+                  setEditDue(draft.dueDate ?? task.dueDate);
+                  setEditEst(draft.estimatedMinutes == null ? String(task.estimatedHours ?? '') : String(draft.estimatedMinutes / 60));
+                  setEditError('');
+                  setEditModalVisible(true);
+                }} />
+                <PrimaryButton title="Discard draft" variant="secondary" onPress={() => void discardEdit(task.id)} />
+              </View>
+            )}
             {editable ? (
               <View style={[styles.actionsGrid, { marginTop: SPACING.sm }]}>
                 <PrimaryButton
@@ -565,10 +587,12 @@ export default function TaskDetailScreen() {
                   variant="secondary"
                   icon={<Edit3 size={15} color={colors.primary} />}
                   onPress={() => {
+                    setEditVersion(task.version);
                     setEditTitle(task.title);
                     setEditDesc(task.description);
                     setEditDue(task.dueDate);
                     setEditEst(task.estimatedHours !== null ? String(task.estimatedHours) : '');
+                    setEditError('');
                     setEditModalVisible(true);
                   }}
                   style={{ flex: 1 }}
@@ -1153,13 +1177,16 @@ export default function TaskDetailScreen() {
       </BottomSheetModal>
 
       {/* Edit Task Modal */}
-      <Modal visible={editModalVisible} transparent animationType="fade" onRequestClose={() => setEditModalVisible(false)}>
+      <Modal visible={editModalVisible} transparent animationType="fade" onRequestClose={() => {
+        if (!savingEdit) setEditModalVisible(false);
+      }}>
         <View style={[styles.modalOverlay, { backgroundColor: colors.overlay }]}>
           <Card style={styles.modalCard}>
             <Text style={[TYPOGRAPHY.sectionHeading, { color: colors.text, marginBottom: SPACING.md }]}>
               Edit {task.code}
             </Text>
             <TextInput
+              editable={!savingEdit}
               value={editTitle}
               onChangeText={setEditTitle}
               placeholder="Task title"
@@ -1167,6 +1194,7 @@ export default function TaskDetailScreen() {
               style={[styles.noteInput, { flex: 0, marginBottom: SPACING.sm, color: colors.text, borderColor: colors.border, backgroundColor: colors.elevatedSurface }]}
             />
             <TextInput
+              editable={!savingEdit}
               value={editDesc}
               onChangeText={setEditDesc}
               placeholder="Description"
@@ -1176,6 +1204,7 @@ export default function TaskDetailScreen() {
             />
             <View style={{ flexDirection: 'row', gap: SPACING.sm, marginBottom: SPACING.md }}>
               <TextInput
+                editable={!savingEdit}
                 value={editDue}
                 onChangeText={setEditDue}
                 placeholder="Due YYYY-MM-DD"
@@ -1183,6 +1212,7 @@ export default function TaskDetailScreen() {
                 style={[styles.noteInput, { color: colors.text, borderColor: colors.border, backgroundColor: colors.elevatedSurface }]}
               />
               <TextInput
+                editable={!savingEdit}
                 value={editEst}
                 onChangeText={setEditEst}
                 keyboardType="numeric"
@@ -1191,24 +1221,31 @@ export default function TaskDetailScreen() {
                 style={[styles.hoursInput, { width: 84, color: colors.text, borderColor: colors.border, backgroundColor: colors.elevatedSurface }]}
               />
             </View>
+            {editError ? (
+              <Text accessibilityRole="alert" style={{ color: colors.error, marginBottom: SPACING.sm }}>{editError}</Text>
+            ) : null}
             <View style={styles.actionsGrid}>
-              <PrimaryButton title="Cancel" variant="secondary" onPress={() => setEditModalVisible(false)} style={{ flex: 1 }} />
+              <PrimaryButton title="Cancel" variant="secondary" disabled={savingEdit} onPress={() => setEditModalVisible(false)} style={{ flex: 1 }} />
               <PrimaryButton
                 title="Save"
-                onPress={() => {
+                loading={savingEdit}
+                onPress={async () => {
+                  if (savingEdit) return;
+                  setSavingEdit(true);
+                  setEditError('');
                   const est = editEst.trim() ? Number(editEst) : null;
-                  const res = updateTask(task.id, {
+                  const res = await updateTask(task.id, {
                     title: editTitle,
                     description: editDesc,
                     dueDate: editDue,
                     estimatedHours: est,
-                  });
+                  }, editVersion).finally(() => setSavingEdit(false));
                   if (!res.ok) {
-                    showToast({ type: 'error', title: 'Update Failed', message: res.error ?? 'Invalid fields.' });
+                    setEditError(res.error ?? 'Could not update the task.');
                     return;
                   }
                   setEditModalVisible(false);
-                  showToast({ type: 'success', title: 'Task Updated', message: `${task.code} changes saved.` });
+                  showToast({ type: res.warning ? 'warning' : 'success', title: res.warning ? 'Check sync status' : 'Task Updated', message: res.warning ?? `${task.code} changes saved.` });
                 }}
                 style={{ flex: 1 }}
               />

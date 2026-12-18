@@ -35,6 +35,26 @@ export interface ApiRequestOptions {
   skipAuth?: boolean;
 }
 
+export class TransportError extends Error {}
+
+async function requestWithDeadline(url: string, init: RequestInit): Promise<Response> {
+  const controller = new AbortController();
+  const cancel = () => controller.abort();
+  const original = init.signal;
+  if (original?.aborted) cancel();
+  original?.addEventListener('abort', cancel, { once: true });
+  const timer = setTimeout(cancel, 25000);
+  try {
+    return await fetch(url, { ...init, signal: controller.signal });
+  } catch (error) {
+    if (original?.aborted) throw error;
+    throw new TransportError('Server unreachable. Check the company network.');
+  } finally {
+    clearTimeout(timer);
+    original?.removeEventListener('abort', cancel);
+  }
+}
+
 let refreshPromise: Promise<string | null> | null = null;
 
 async function attemptTokenRefresh(): Promise<string | null> {
@@ -43,12 +63,14 @@ async function attemptTokenRefresh(): Promise<string | null> {
     try {
       const tokens = await loadSessionTokens();
       if (!tokens?.refreshToken) return null;
-      const res = await fetch(`${getApiBaseUrl()}/auth/refresh`, {
+      const res = await requestWithDeadline(`${getApiBaseUrl()}/auth/refresh`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ refreshToken: tokens.refreshToken }),
       });
+      if ((await loadSessionTokens())?.refreshToken !== tokens.refreshToken) return null;
       if (!res.ok) {
+        if (![400, 401, 403].includes(res.status)) throw new ApiError(res.status, 'Session refresh unavailable.');
         await clearSessionTokens();
         return null;
       }
@@ -61,7 +83,8 @@ async function attemptTokenRefresh(): Promise<string | null> {
         refreshToken: data.refreshToken,
       });
       return data.accessToken;
-    } catch {
+    } catch (error) {
+      if (error instanceof TransportError || error instanceof ApiError) throw error;
       return null;
     } finally {
       refreshPromise = null;
@@ -91,7 +114,7 @@ export async function apiRequest<T>(
   }
 
   const doFetch = (reqHeaders: Record<string, string>) =>
-    fetch(url, {
+    requestWithDeadline(url, {
       method: options.method ?? 'GET',
       headers: reqHeaders,
       body: options.body !== undefined ? JSON.stringify(options.body) : undefined,
@@ -101,6 +124,10 @@ export async function apiRequest<T>(
   let response = await doFetch(headers);
 
   if (response.status === 401 && !options.skipAuth) {
+    const current = await loadSessionTokens();
+    if (!current || headers.Authorization !== `Bearer ${current.accessToken}`) {
+      throw new ApiError(401, 'Session changed. Please retry.');
+    }
     const newAccessToken = await attemptTokenRefresh();
     if (newAccessToken) {
       headers.Authorization = `Bearer ${newAccessToken}`;
