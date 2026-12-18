@@ -450,24 +450,40 @@ export function TeamsDirectoryView() {
       {tab === 'hierarchy' ? (
         <View style={{ marginTop: SPACING.xl, gap: SPACING.md }}>
           {visibleEmployees
-            .filter((e) => e.role === 'cto' || e.role === 'manager')
+            .filter((e) => e.role === 'cto' || e.role === 'manager' || e.role === 'team_lead')
             .map((leader) => {
-              const directReports = visibleEmployees.filter((r) => r.managerId === leader.id);
+              const leadTeamIds = new Set(
+                visibleTeams.filter((t) => t.leadId === leader.id).map((t) => t.id),
+              );
+              const directReports = visibleEmployees.filter(
+                (r) =>
+                  r.id !== leader.id &&
+                  (r.managerId === leader.id ||
+                    (leader.role === 'team_lead' && r.teamId !== null && leadTeamIds.has(r.teamId))),
+              );
               return (
                 <ExpandableSection
                   key={leader.id}
                   title={leader.name}
-                  subtitle={`${leader.title} • ${directReports.length} direct reports`}
-                  defaultExpanded={leader.role === 'cto'}>
+                  subtitle={`${leader.title} (${leader.role.replace('_', ' ').toUpperCase()}) • ${directReports.length} direct reports`}
+                  defaultExpanded={leader.role === 'cto' || leader.role === 'team_lead'}>
                   <View style={{ marginHorizontal: -SPACING.lg, marginVertical: -SPACING.lg }}>
-                    {directReports.map((rep, idx) => (
-                      <EmployeeListRow
-                        key={rep.id}
-                        employee={rep}
-                        onPress={() => router.push(`/employee/${rep.id}` as never)}
-                        showDivider={idx < directReports.length - 1}
-                      />
-                    ))}
+                    {directReports.length === 0 ? (
+                      <View style={{ padding: SPACING.lg }}>
+                        <Text style={[TYPOGRAPHY.caption, { color: colors.textMuted }]}>
+                          No direct reports assigned yet.
+                        </Text>
+                      </View>
+                    ) : (
+                      directReports.map((rep, idx) => (
+                        <EmployeeListRow
+                          key={rep.id}
+                          employee={rep}
+                          onPress={() => router.push(`/employee/${rep.id}` as never)}
+                          showDivider={idx < directReports.length - 1}
+                        />
+                      ))
+                    )}
                   </View>
                 </ExpandableSection>
               );

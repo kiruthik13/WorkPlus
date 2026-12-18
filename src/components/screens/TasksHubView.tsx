@@ -304,8 +304,9 @@ export function TasksHubView({
           <View style={{ flex: 1 }}>
             <ScrollView
               horizontal
+              style={{ flexGrow: 0 }}
               showsHorizontalScrollIndicator={false}
-              contentContainerStyle={{ gap: 8, paddingBottom: SPACING.md }}>
+              contentContainerStyle={{ gap: 8, paddingBottom: SPACING.md, alignItems: 'center' }}>
               {KANBAN_COLUMNS.map((st) => {
                 const count = grouped.get(st)?.length ?? 0;
                 const active = kanbanStatus === st;
@@ -320,7 +321,7 @@ export function TasksHubView({
                         borderColor: active ? colors.primary : colors.border,
                       },
                     ]}>
-                    <Text style={[TYPOGRAPHY.captionMedium, { color: active ? colors.white : colors.text }]}>
+                    <Text numberOfLines={1} style={[TYPOGRAPHY.captionMedium, { color: active ? colors.white : colors.text }]}>
                       {STATUS_LABELS[st]} ({count})
                     </Text>
                   </Pressable>
@@ -785,8 +786,11 @@ const styles = StyleSheet.create({
     gap: 8,
   },
   chip: {
-    paddingHorizontal: 12,
+    paddingHorizontal: 14,
     paddingVertical: 8,
+    minHeight: 36,
+    alignSelf: 'center',
+    justifyContent: 'center',
     borderRadius: RADII.full,
     borderWidth: 1,
   },

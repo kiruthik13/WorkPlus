@@ -65,12 +65,12 @@ describe('Phase 4 Frontend-to-Backend API Integration', () => {
     const sync = new WorkspaceSync();
     const apply = vi.fn();
     await Promise.all([sync.refresh('member', apply), sync.refresh('member', apply)]);
-    expect(requests).toHaveBeenCalledTimes(6);
+    expect(requests).toHaveBeenCalledTimes(7);
     expect(apply).toHaveBeenCalledTimes(1);
     const data = apply.mock.calls[0][0];
     expect(reconcileWorkspace(data, { ...data, tasks: [] }).tasks).toBe(data.tasks);
     await Promise.all([sync.refresh('member', apply), sync.refresh('member', apply, true), sync.refresh('member', apply, true)]);
-    expect(requests).toHaveBeenCalledTimes(18);
+    expect(requests).toHaveBeenCalledTimes(21);
     expect(apply).toHaveBeenCalledTimes(2);
   });
 

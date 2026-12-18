@@ -146,6 +146,14 @@ interface RawWeeklyReportRow {
   submitted_at?: string | null;
 }
 
+interface RawWorkSessionRow {
+  id: string;
+  task_id: string;
+  status: 'active' | 'paused' | 'stopped';
+  started_at: string;
+  accumulated_seconds: number;
+}
+
 export interface BackendWorkspaceData {
   employees: Employee[];
   teams: Team[];
@@ -154,6 +162,12 @@ export interface BackendWorkspaceData {
   notifications: AppNotification[];
   strategicApprovals: StrategicApproval[];
   weeklyReports: WeeklyReportDraft[];
+  activeTimer?: {
+    taskId: string;
+    startedAtMs: number | null;
+    accumulatedSeconds: number;
+    isRunning: boolean;
+  } | null;
 }
 
 export function mapTask(t: RawTaskRow): Task {
@@ -265,6 +279,7 @@ export function reconcileWorkspace(previous: BackendWorkspaceData, incoming: Bac
     notifications: replaceEqualDeep(previous.notifications, incoming.notifications),
     strategicApprovals: replaceEqualDeep(previous.strategicApprovals, incoming.strategicApprovals),
     weeklyReports: replaceEqualDeep(previous.weeklyReports, incoming.weeklyReports),
+    activeTimer: incoming.activeTimer ?? null,
   };
 }
 
@@ -368,7 +383,7 @@ export class WorkspaceSync {
 export async function fetchBackendWorkspaceData(role: Role, pages = new TaskPages(), signal?: AbortSignal): Promise<BackendWorkspaceData> {
   const canViewApprovals = role === 'cto' || role === 'manager';
 
-  const [usersRaw, teamsRaw, projectsRaw, tasks, notifsRaw, reportsRaw, approvalsRaw] =
+  const [usersRaw, teamsRaw, projectsRaw, tasks, notifsRaw, reportsRaw, approvalsRaw, activeSessionRaw] =
     await Promise.all([
       apiRequest<RawProfileRow[]>('/users', { signal }),
       apiRequest<RawTeamRow[]>('/teams', { signal }),
@@ -379,6 +394,7 @@ export async function fetchBackendWorkspaceData(role: Role, pages = new TaskPage
       canViewApprovals
         ? apiRequest<RawApprovalRow[]>('/strategic-approvals', { signal })
         : Promise.resolve([] as RawApprovalRow[]),
+      apiRequest<RawWorkSessionRow | null>('/work-logs/timer/active', { signal }).catch(() => null),
     ]);
 
   const teams: Team[] = teamsRaw.map((t) => ({
@@ -476,6 +492,19 @@ export async function fetchBackendWorkspaceData(role: Role, pages = new TaskPage
     submittedAt: r.submitted_at ?? undefined,
   }));
 
+  const activeTimer =
+    activeSessionRaw && (activeSessionRaw.status === 'active' || activeSessionRaw.status === 'paused')
+      ? {
+          taskId: activeSessionRaw.task_id,
+          startedAtMs:
+            activeSessionRaw.status === 'active' && activeSessionRaw.started_at
+              ? new Date(activeSessionRaw.started_at).getTime()
+              : null,
+          accumulatedSeconds: Number(activeSessionRaw.accumulated_seconds ?? 0),
+          isRunning: activeSessionRaw.status === 'active',
+        }
+      : null;
+
   return {
     employees,
     teams,
@@ -484,5 +513,6 @@ export async function fetchBackendWorkspaceData(role: Role, pages = new TaskPage
     notifications,
     strategicApprovals,
     weeklyReports,
+    activeTimer,
   };
 }

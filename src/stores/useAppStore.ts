@@ -409,7 +409,11 @@ export const useAppStore = create<AppState>((set, get) => ({
       if (session !== workspace || get().activeUserId !== actor.id || !get().networkAuthorized) return;
       if (!data.employees.some(e => e.id === actor.id)) data.employees = [actor, ...data.employees];
       const changes = reconcileWorkspace(get(), data);
-      set({ ...changes, editConflicts: session.queue?.conflicts ?? [] });
+      set({
+        ...changes,
+        activeTimer: data.activeTimer ?? get().activeTimer,
+        editConflicts: session.queue?.conflicts ?? [],
+      });
       if (rejected.length) {
         const names = rejected.map(id => changes.tasks.find(t => t.id === id)?.code ?? 'Unavailable task');
         set({ persistenceWarning: 'Review rejected or conflicting edits for ' + names.join(', ') });
@@ -1221,6 +1225,13 @@ export const useAppStore = create<AppState>((set, get) => ({
   },
 
   startTimer: (taskId) => {
+    if (get().activeTimer) {
+      set({
+        persistenceWarning:
+          'A work timer is already running or paused. Stop it before starting another.',
+      });
+      return;
+    }
     if (isBackendApiEnabled()) {
       void dispatchBackendWrite(
         '/work-logs/timer/start',
@@ -1238,6 +1249,7 @@ export const useAppStore = create<AppState>((set, get) => ({
         isRunning: true,
       },
     });
+    void get().persist();
   },
 
   pauseTimer: () => {
