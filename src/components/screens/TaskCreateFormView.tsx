@@ -190,16 +190,27 @@ export function TaskCreateFormView({
   const watchedEst = useWatch({ control, name: 'estimatedHours' });
   const parsedEstHours = watchedEst && !Number.isNaN(Number(watchedEst)) ? Number(watchedEst) : null;
 
-  const effectiveProjectId = projectId || projects[0]?.id || '';
-  const selectedProject = projects.find((p) => p.id === effectiveProjectId);
+  const availableProjects = useMemo(() => {
+    if (!actor || actor.role !== 'member') return projects;
+    const assigned = projects.filter(
+      (p) =>
+        (p.memberIds ?? []).includes(actor.id) ||
+        (actor.teamId ? p.teamIds.includes(actor.teamId) : false) ||
+        tasks.some((t) => t.projectId === p.id && (t.assigneeId === actor.id || t.ownerId === actor.id)),
+    );
+    return assigned.length > 0 ? assigned : projects;
+  }, [actor, projects, tasks]);
+
+  const effectiveProjectId = projectId || availableProjects[0]?.id || '';
+  const selectedProject = availableProjects.find((p) => p.id === effectiveProjectId) ?? projects.find((p) => p.id === effectiveProjectId);
   const selectedAssignee = employees.find((e) => e.id === assigneeId);
   const isManagementRole = actor?.role !== 'member';
 
   const filteredProjects = useMemo(() => {
     const q = projectSearch.trim().toLowerCase();
-    if (!q) return projects;
-    return projects.filter((p) => p.name.toLowerCase().includes(q) || p.code.toLowerCase().includes(q));
-  }, [projects, projectSearch]);
+    if (!q) return availableProjects;
+    return availableProjects.filter((p) => p.name.toLowerCase().includes(q) || p.code.toLowerCase().includes(q));
+  }, [availableProjects, projectSearch]);
 
   const filteredAssignees = useMemo(() => {
     const q = assigneeSearch.trim().toLowerCase();
@@ -790,7 +801,7 @@ export function TaskCreateFormView({
                 </View>
               ) : null}
 
-              {!initialParentTaskId && isManagementRole ? (
+              {!initialParentTaskId && visibleTasks.some((t) => t.category === 'parent' || t.category === 'delegated' || t.assigneeId === actor.id) ? (
                 <View>
                   <Text style={[TYPOGRAPHY.captionMedium, { color: colors.textSecondary, marginBottom: 6 }]}>
                     Parent Initiative
@@ -967,7 +978,7 @@ export function TaskCreateFormView({
       <BottomSheetModal visible={categorySheetVisible} title="Select Task Type" onClose={() => setCategorySheetVisible(false)}>
         {(isManagementRole
           ? (['individual', 'team', 'assigned', 'delegated', 'parent', 'subtask', 'recurring'] as TaskCategory[])
-          : (['individual', 'team', 'recurring'] as TaskCategory[])
+          : (['individual', 'team', 'subtask', 'recurring'] as TaskCategory[])
         ).map((cat, idx, arr) => (
           <ListRow
             key={cat}

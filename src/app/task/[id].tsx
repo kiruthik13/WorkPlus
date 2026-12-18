@@ -819,14 +819,16 @@ export default function TaskDetailScreen() {
                 <GitBranch size={16} color={colors.primary} />
                 <Text style={[TYPOGRAPHY.cardHeading, { color: colors.text }]}>Delegation Tree</Text>
               </View>
-              {editable && actor.role !== 'member' ? (
+              {editable ? (
                 <Pressable
                   onPress={() =>
                     router.push({ pathname: '/task/create', params: { parentTaskId: task.id } } as never)
                   }
                   style={[styles.smallBtn, { backgroundColor: colors.primarySoft }]}>
                   <Plus size={13} color={colors.primary} />
-                  <Text style={[TYPOGRAPHY.micro, { color: colors.primary }]}>Delegate</Text>
+                  <Text style={[TYPOGRAPHY.micro, { color: colors.primary }]}>
+                    {actor.role === 'member' ? 'Add Subtask' : 'Delegate'}
+                  </Text>
                 </Pressable>
               ) : null}
             </View>

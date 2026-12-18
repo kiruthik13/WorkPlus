@@ -1,7 +1,7 @@
 import React, { useMemo, useState } from 'react';
 import { Modal, Pressable, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
 import { router } from 'expo-router';
-import { Plus, Search, UserPlus, Users } from 'lucide-react-native';
+import { ArrowLeft, Plus, Search, UserPlus, Users } from 'lucide-react-native';
 import {
   Card,
   EmployeeListRow,
@@ -33,6 +33,8 @@ export function TeamsDirectoryView() {
   const actor = employees.find((e) => e.id === activeUserId);
   const [tab, setTab] = useState<'teams' | 'directory' | 'hierarchy'>('teams');
   const [search, setSearch] = useState('');
+  const [selectedDirManagerId, setSelectedDirManagerId] = useState<string | null>(null);
+  const [selectedDirLeadId, setSelectedDirLeadId] = useState<string | null>(null);
   const [createModalVisible, setCreateModalVisible] = useState(false);
   const [newTeamName, setNewTeamName] = useState('');
   const [newTeamCode, setNewTeamCode] = useState('');
@@ -207,20 +209,241 @@ export function TeamsDirectoryView() {
             />
           </View>
 
-          <Card noPadding>
-            {filteredEmployees.map((emp, idx) => {
-              const workload = calculateEmployeeWorkload(emp, tasks);
-              return (
-                <EmployeeListRow
-                  key={emp.id}
-                  employee={emp}
-                  subtitle={`${emp.title} • ${workload.utilizationPct}% utilized`}
-                  onPress={() => router.push(`/employee/${emp.id}` as never)}
-                  showDivider={idx < filteredEmployees.length - 1}
-                />
-              );
-            })}
-          </Card>
+          {search.trim().length > 0 ? (
+            <Card noPadding>
+              {filteredEmployees.map((emp, idx) => {
+                const workload = calculateEmployeeWorkload(emp, tasks);
+                return (
+                  <EmployeeListRow
+                    key={emp.id}
+                    employee={emp}
+                    subtitle={`${emp.title} • ${workload.utilizationPct}% utilized`}
+                    onPress={() => router.push(`/employee/${emp.id}` as never)}
+                    showDivider={idx < filteredEmployees.length - 1}
+                  />
+                );
+              })}
+            </Card>
+          ) : actor.role === 'cto' ? (
+            selectedDirManagerId ? (
+              (() => {
+                const mgr = visibleEmployees.find((e) => e.id === selectedDirManagerId);
+                const mgrTeams = visibleTeams.filter((t) => t.managerId === selectedDirManagerId);
+                const mgrTeamIds = new Set(mgrTeams.map((t) => t.id));
+                const mgrPeople = visibleEmployees.filter(
+                  (e) =>
+                    e.id !== selectedDirManagerId &&
+                    (e.managerId === selectedDirManagerId ||
+                      (e.teamId && mgrTeamIds.has(e.teamId)) ||
+                      mgrTeams.some((t) => t.leadId === e.id)),
+                );
+                return (
+                  <View style={{ gap: SPACING.md }}>
+                    <Pressable
+                      onPress={() => setSelectedDirManagerId(null)}
+                      style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}>
+                      <ArrowLeft size={16} color={colors.primary} />
+                      <Text style={[TYPOGRAPHY.cardHeading, { color: colors.primary }]}>
+                        All Managers
+                      </Text>
+                    </Pressable>
+
+                    {mgr ? (
+                      <Card noPadding>
+                        <EmployeeListRow
+                          employee={mgr}
+                          subtitle={`${mgr.title} • View Manager Profile`}
+                          onPress={() => router.push(`/employee/${mgr.id}` as never)}
+                        />
+                      </Card>
+                    ) : null}
+
+                    {mgrTeams.length > 0 ? (
+                      <Card noPadding>
+                        {mgrTeams.map((tm, idx) => {
+                          const lead = employees.find((e) => e.id === tm.leadId);
+                          const count = employees.filter((e) => e.teamId === tm.id && e.isActive).length;
+                          return (
+                            <ProjectProgressRow
+                              key={tm.id}
+                              name={tm.name}
+                              meta={`Lead: ${lead?.name ?? 'Unassigned'} • ${count} member(s)`}
+                              percentage={0}
+                              color={colors.primary}
+                              onPress={() => router.push(`/team/${tm.id}` as never)}
+                              showDivider={idx < mgrTeams.length - 1}
+                            />
+                          );
+                        })}
+                      </Card>
+                    ) : null}
+
+                    <Card noPadding>
+                      {mgrPeople.length === 0 ? (
+                        <View style={{ padding: SPACING.lg }}>
+                          <Text style={[TYPOGRAPHY.caption, { color: colors.textMuted }]}>
+                            No Team Leads or Members under this Manager yet.
+                          </Text>
+                        </View>
+                      ) : (
+                        mgrPeople.map((emp, idx) => {
+                          const workload = calculateEmployeeWorkload(emp, tasks);
+                          return (
+                            <EmployeeListRow
+                              key={emp.id}
+                              employee={emp}
+                              subtitle={`${emp.title} • ${workload.utilizationPct}% utilized`}
+                              onPress={() => router.push(`/employee/${emp.id}` as never)}
+                              showDivider={idx < mgrPeople.length - 1}
+                            />
+                          );
+                        })
+                      )}
+                    </Card>
+                  </View>
+                );
+              })()
+            ) : (
+              (() => {
+                const managers = visibleEmployees.filter((e) => e.role === 'manager');
+                return managers.length === 0 ? (
+                  <EmptyState
+                    icon={<Users size={22} color={colors.primary} />}
+                    title="No Managers Yet"
+                    description="Use Add Manager to onboard a Manager and build your org."
+                  />
+                ) : (
+                  <Card noPadding>
+                    {managers.map((mgr, idx) => {
+                      const mgrTeams = visibleTeams.filter((t) => t.managerId === mgr.id);
+                      const reportCount = visibleEmployees.filter(
+                        (e) => e.managerId === mgr.id || (e.teamId && mgrTeams.some((t) => t.id === e.teamId)),
+                      ).length;
+                      return (
+                        <EmployeeListRow
+                          key={mgr.id}
+                          employee={mgr}
+                          subtitle={`${mgr.title} • ${mgrTeams.length} team(s) • ${reportCount} people`}
+                          onPress={() => setSelectedDirManagerId(mgr.id)}
+                          showDivider={idx < managers.length - 1}
+                        />
+                      );
+                    })}
+                  </Card>
+                );
+              })()
+            )
+          ) : actor.role === 'manager' ? (
+            selectedDirLeadId ? (
+              (() => {
+                const lead = visibleEmployees.find((e) => e.id === selectedDirLeadId);
+                const leadTeam = visibleTeams.find((t) => t.leadId === selectedDirLeadId);
+                const members = visibleEmployees.filter(
+                  (e) =>
+                    e.id !== selectedDirLeadId &&
+                    (e.managerId === selectedDirLeadId || (leadTeam && e.teamId === leadTeam.id)),
+                );
+                return (
+                  <View style={{ gap: SPACING.md }}>
+                    <Pressable
+                      onPress={() => setSelectedDirLeadId(null)}
+                      style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}>
+                      <ArrowLeft size={16} color={colors.primary} />
+                      <Text style={[TYPOGRAPHY.cardHeading, { color: colors.primary }]}>
+                        All Team Leads
+                      </Text>
+                    </Pressable>
+                    {lead ? (
+                      <Card noPadding>
+                        <EmployeeListRow
+                          employee={lead}
+                          subtitle={`${lead.title} • View Profile`}
+                          onPress={() => router.push(`/employee/${lead.id}` as never)}
+                        />
+                      </Card>
+                    ) : null}
+                    <Card noPadding>
+                      {members.length === 0 ? (
+                        <View style={{ padding: SPACING.lg }}>
+                          <Text style={[TYPOGRAPHY.caption, { color: colors.textMuted }]}>
+                            No members under this Team Lead yet.
+                          </Text>
+                        </View>
+                      ) : (
+                        members.map((emp, idx) => {
+                          const workload = calculateEmployeeWorkload(emp, tasks);
+                          return (
+                            <EmployeeListRow
+                              key={emp.id}
+                              employee={emp}
+                              subtitle={`${emp.title} • ${workload.utilizationPct}% utilized`}
+                              onPress={() => router.push(`/employee/${emp.id}` as never)}
+                              showDivider={idx < members.length - 1}
+                            />
+                          );
+                        })
+                      )}
+                    </Card>
+                  </View>
+                );
+              })()
+            ) : (
+              (() => {
+                const leads = visibleEmployees.filter(
+                  (e) => e.role === 'team_lead' && (e.managerId === actor.id || actor.managedTeamIds.some((tid) => teams.find((t) => t.id === tid)?.leadId === e.id)),
+                );
+                return leads.length === 0 ? (
+                  <Card noPadding>
+                    {filteredEmployees.map((emp, idx) => {
+                      const workload = calculateEmployeeWorkload(emp, tasks);
+                      return (
+                        <EmployeeListRow
+                          key={emp.id}
+                          employee={emp}
+                          subtitle={`${emp.title} • ${workload.utilizationPct}% utilized`}
+                          onPress={() => router.push(`/employee/${emp.id}` as never)}
+                          showDivider={idx < filteredEmployees.length - 1}
+                        />
+                      );
+                    })}
+                  </Card>
+                ) : (
+                  <Card noPadding>
+                    {leads.map((lead, idx) => {
+                      const leadTeam = visibleTeams.find((t) => t.leadId === lead.id);
+                      const count = visibleEmployees.filter(
+                        (e) => e.id !== lead.id && (e.managerId === lead.id || (leadTeam && e.teamId === leadTeam.id)),
+                      ).length;
+                      return (
+                        <EmployeeListRow
+                          key={lead.id}
+                          employee={lead}
+                          subtitle={`${leadTeam?.name ?? lead.title} • ${count} member(s)`}
+                          onPress={() => setSelectedDirLeadId(lead.id)}
+                          showDivider={idx < leads.length - 1}
+                        />
+                      );
+                    })}
+                  </Card>
+                );
+              })()
+            )
+          ) : (
+            <Card noPadding>
+              {filteredEmployees.map((emp, idx) => {
+                const workload = calculateEmployeeWorkload(emp, tasks);
+                return (
+                  <EmployeeListRow
+                    key={emp.id}
+                    employee={emp}
+                    subtitle={`${emp.title} • ${workload.utilizationPct}% utilized`}
+                    onPress={() => router.push(`/employee/${emp.id}` as never)}
+                    showDivider={idx < filteredEmployees.length - 1}
+                  />
+                );
+              })}
+            </Card>
+          )}
         </View>
       ) : null}
 
