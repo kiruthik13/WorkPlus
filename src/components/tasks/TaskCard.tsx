@@ -61,12 +61,30 @@ export function TaskCard({
         {task.title}
       </Text>
 
-      {task.status === 'in_progress' || task.status === 'blocked' ? (
+      {task.status === 'in_progress' ||
+      task.status === 'blocked' ||
+      task.status === 'in_review' ||
+      task.status === 'rework_required' ||
+      task.status === 'completed' ? (
         <View style={{ flexDirection: 'row', gap: 12, alignItems: 'center', marginTop: 8 }}>
           <View style={{ flex: 1 }}>
-            <ProgressBar value={task.progress} height={4} color={task.status === 'blocked' ? colors.warning : colors.primary} />
+            <ProgressBar
+              value={task.status === 'completed' ? 100 : task.progress}
+              height={4}
+              color={
+                task.status === 'completed'
+                  ? colors.success
+                  : task.status === 'in_review'
+                    ? colors.purple
+                    : task.status === 'blocked' || task.status === 'rework_required'
+                      ? colors.warning
+                      : colors.primary
+              }
+            />
           </View>
-          <Text style={[TYPOGRAPHY.micro, { color: colors.textSecondary, fontVariant: ['tabular-nums'] }]}>{task.progress}%</Text>
+          <Text style={[TYPOGRAPHY.micro, { color: colors.textSecondary, fontVariant: ['tabular-nums'] }]}>
+            {task.status === 'completed' ? 100 : task.progress}%
+          </Text>
         </View>
       ) : null}
       <View style={styles.bottomLine}>

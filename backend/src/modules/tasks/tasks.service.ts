@@ -454,6 +454,22 @@ export class TasksService {
         metadata: { from: task.status, to: dto.toStatus, reason: dto.reason },
       });
 
+      if (task.parent_task_id) {
+        await client.query(
+          `UPDATE tasks
+           SET progress_percent = COALESCE(
+             (SELECT ROUND(AVG(c.progress_percent))::integer
+              FROM tasks c
+              WHERE c.parent_task_id = $1
+                AND c.organization_id = $2
+                AND c.is_archived = false),
+             progress_percent
+           )
+           WHERE id = $1 AND organization_id = $2`,
+          [task.parent_task_id, actor.organizationId],
+        );
+      }
+
       return updated.rows[0];
     });
   }

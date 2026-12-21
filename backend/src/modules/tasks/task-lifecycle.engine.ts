@@ -112,5 +112,13 @@ export function validateTaskTransition(input: TransitionValidationInput): {
     return { progressPercent: 100, progressReassessmentRequired: false };
   }
 
+  if (input.toStatus === 'in_review') {
+    const nextProgress =
+      input.checklistTotal > 0
+        ? Math.round((input.checklistDone / input.checklistTotal) * 100)
+        : 100;
+    return { progressPercent: nextProgress, progressReassessmentRequired: false };
+  }
+
   return { progressPercent: undefined, progressReassessmentRequired: false };
 }

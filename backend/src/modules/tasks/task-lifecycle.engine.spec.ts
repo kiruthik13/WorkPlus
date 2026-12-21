@@ -147,6 +147,40 @@ describe('TaskLifecycleEngine', () => {
       }),
     ).toThrow(BadRequestException);
   });
+
+  it('sets progress to 100 when submitting for review without checklist items', () => {
+    const res = validateTaskTransition({
+      fromStatus: 'in_progress',
+      toStatus: 'in_review',
+      requiresReview: true,
+      assigneeId: memberActor.profileId,
+      ownerId: leadActor.profileId,
+      actor: memberActor,
+      hasIncompleteSubtasks: false,
+      hasIncompleteDependencies: false,
+      checklistTotal: 0,
+      checklistDone: 0,
+    });
+    expect(res.progressPercent).toBe(100);
+    expect(res.progressReassessmentRequired).toBe(false);
+  });
+
+  it('uses checklist completion ratio when submitting for review with checklist items', () => {
+    const res = validateTaskTransition({
+      fromStatus: 'in_progress',
+      toStatus: 'in_review',
+      requiresReview: true,
+      assigneeId: memberActor.profileId,
+      ownerId: leadActor.profileId,
+      actor: memberActor,
+      hasIncompleteSubtasks: false,
+      hasIncompleteDependencies: false,
+      checklistTotal: 4,
+      checklistDone: 3,
+    });
+    expect(res.progressPercent).toBe(75);
+    expect(res.progressReassessmentRequired).toBe(false);
+  });
 });
 
 describe('Task synchronization', () => {
