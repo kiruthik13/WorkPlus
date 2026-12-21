@@ -56,19 +56,30 @@ All V4 intelligence is **deterministic, rule-based, explainable, and computed se
 
 ---
 
-## 4. Verified API Endpoints Summary
+## 4. Key Recent Features (Enterprise Live Mode)
+
+- **Real-Time Work Timers & Auto-Log:** Persistent server-authoritative timers (`start`, `pause`, `resume`, `stop`), real-time senior visibility via `LiveWorkingNowCard` (`GET /api/v1/work-logs/timer/team-active`), and automatic timer stop + `work_logs` recording when a task transitions to `in_review` or `completed`.
+- **Weekly Worked Hours & Login Activity Log:** Tracks Mon–Sun worked hours + active live timer (`Worked This Week: Xh Ym / {cap}h`), `last_login_at` (via `public.record_profile_login` + `USER_LOGIN` audit logs), recent work logs, and recent logins inside `EmployeeActivityCard`. Authorized seniors (CTO / Manager / Team Lead for own team) can edit weekly capacity hours (`1–168h`).
+- **Task Progress & Subtask Rollup:** Submitting a task for review sets `progress_percent` from checklist completion ratio (or `100%` if no checklist items exist); completing sets `100%`. Parent tasks auto-roll up `ROUND(AVG(progress_percent))` from non-archived child subtasks in the same DB transaction.
+- **Hierarchical Onboarding & Projects:** `CTO` provisions Managers only; `Manager` provisions Team Leads & Members; `Team Lead` can also add Members to their own led team. Supports multi-member projects (`PATCH /api/v1/projects/:id/members`), member self-subtasks, 2-time email change limit (`POST /api/v1/users/me/change-email`), and 4-level organization hierarchy drill-down.
+- **Responsive Mobile & Desktop Web UI:** Clean mobile-first layout with centered desktop web SaaS auth cards (`maxWidth: 460/520`), desktop web modal sizing, custom brand pill toggle, and production-ready copy (no simulated/prototype labels in live UI).
+
+---
+
+## 5. Verified API Endpoints Summary
 
 - **Network & Health:** `GET /api/v1/network/verify`, `GET /api/v1/network/health`
 - **Authentication:** `POST /api/v1/auth/login`, `POST /api/v1/auth/refresh`, `GET /api/v1/auth/me`, `POST /api/v1/auth/change-password`, `POST /api/v1/auth/logout`
-- **Tasks & Reviews:** `GET /api/v1/tasks`, `POST /api/v1/tasks`, `PATCH /api/v1/tasks/:id`, `POST /api/v1/tasks/:id/transition`, `POST /api/v1/tasks/:id/assign`, `POST /api/v1/tasks/:id/review`, `POST /api/v1/tasks/:id/comments`, `POST /api/v1/tasks/:id/work-logs`
-- **Work Timers:** `GET /api/v1/work-logs/timer/active`, `POST /api/v1/work-logs/timer/start`, `POST /api/v1/work-logs/timer/pause`, `POST /api/v1/work-logs/timer/resume`, `POST /api/v1/work-logs/timer/stop`
+- **Users & Activity:** `GET /api/v1/users`, `GET /api/v1/users/:id`, `GET /api/v1/users/:id/activity`, `POST /api/v1/users/provision` (CTO → `manager`; Manager → `team_lead`/`member`; Team Lead → `member` in own team; requires 8-digit Work ID `^[0-9]{8}$`), `PATCH /api/v1/users/:id` (weekly capacity edit `1–168h` for CTO/Manager/own-team TL), `POST /api/v1/users/me/change-email` (max 2 changes), `POST /api/v1/users/:id/deactivate`, `POST /api/v1/users/:id/activate`, `POST /api/v1/users/:id/revoke-sessions`
+- **Projects & Teams:** `POST /api/v1/projects`, `PATCH /api/v1/projects/:id/members`
+- **Tasks & Reviews:** `GET /api/v1/tasks`, `POST /api/v1/tasks`, `PATCH /api/v1/tasks/:id`, `POST /api/v1/tasks/:id/transition` (auto-stops active timer & rolls up parent progress), `POST /api/v1/tasks/:id/assign`, `POST /api/v1/tasks/:id/review`, `POST /api/v1/tasks/:id/comments`, `POST /api/v1/tasks/:id/work-logs`
+- **Work Timers:** `GET /api/v1/work-logs/timer/active`, `GET /api/v1/work-logs/timer/team-active` (includes `week_logged_minutes` & `weekly_capacity_minutes`), `POST /api/v1/work-logs/timer/start`, `POST /api/v1/work-logs/timer/pause`, `POST /api/v1/work-logs/timer/resume`, `POST /api/v1/work-logs/timer/stop`
 - **Attachments (Private Storage):** `POST /api/v1/attachments` (JSON body with `taskId`, `fileName`, `contentType`, `contentBase64`, `sizeBytes`, `attachmentType`, `description`), `GET /api/v1/attachments/:id/download`, `DELETE /api/v1/attachments/:id`
-- **Administration & Onboarding:** `POST /api/v1/users/provision` (CTO → `manager` only; Manager → `team_lead`/`member` in own hierarchy; requires 8-digit Work ID `^[0-9]{8}$`), `PATCH /api/v1/users/:id`, `POST /api/v1/users/:id/deactivate`, `POST /api/v1/users/:id/activate`
 - **Intelligence (V4):** `GET /api/v1/intelligence/dashboard`, `/actions`, `/delivery-risks`, `/tasks/:id/forecast`, `POST /api/v1/intelligence/assignment-simulation`, `GET /api/v1/intelligence/tasks/:id/dependency-impact`, `/tasks/:id/delegation-trace`, `/review-insights`, `/focus-plan`, `/daily-brief`, `/daily-summary`, `/effort-analysis`, `POST /api/v1/intelligence/handover-preview`
 
 ---
 
-## 5. Environment & Deployment Configurations
+## 6. Environment & Deployment Configurations
 
 ### A. Local Development (Windows PowerShell)
 1. Configure `backend/.env` with `SUPABASE_URL`, `SUPABASE_ANON_KEY`, `SUPABASE_SERVICE_ROLE_KEY`, `DATABASE_URL` (`workpulse_runtime`), and `DATABASE_SSL_CA_PATH=certs/prod-ca-2021.crt`.
@@ -90,31 +101,32 @@ All V4 intelligence is **deterministic, rule-based, explainable, and computed se
    npx expo start --lan --clear
    ```
 
-### B. Hosted Testing (Railway / Render)
-- Deploy `backend/` as a Node/NestJS service with `NODE_ENV=development` (or staging), strict TLS CA path, and HTTPS URL configured in `EXPO_PUBLIC_API_URL`.
+### B. Hosted Testing (Railway)
+- Live backend deployed from `backend/` at **`https://workplus-production.up.railway.app/api/v1`** (health: `/api/v1/network/health`).
+- Configure `NODE_ENV=development` (or staging), strict TLS CA path, and HTTPS URL in `EXPO_PUBLIC_API_URL` and `eas.json`.
 
 ### C. Company Intranet Staging
-- Self-hosted Docker Compose Supabase + internal Nginx TLS + internal NestJS backend (see [infra/](infra/)). Currently **pending Docker runtime verification** on host.
+- Self-hosted Docker Compose Supabase + internal Nginx TLS + internal NestJS backend (see [infrastructure/README.md](infrastructure/README.md)). Currently **pending Docker runtime verification** on host.
 
 ### D. Approved Production Deployment
 - Requires explicit IT/management approval, internal DNS + trusted TLS certificates, `NODE_ENV=production` (which enforces explicit `initialPassword` on provisioning and disables all demo/simulator bypasses), and completed native Android physical device acceptance.
 
 ---
 
-## 6. Synthetic Test Accounts & Verification
+## 7. Synthetic Test Accounts & Verification
 
 20 Indian-style synthetic development accounts (`WP-001`..`WP-110`) are documented in [docs/TEST_USERS.md](docs/TEST_USERS.md). Newly provisioned employees use an 8-digit numeric **Work ID (Bio ID)** (`^[0-9]{8}$`).
 
 ### Verification Commands
 ```powershell
-# Frontend
+# Frontend (4 files / 58 tests passing)
 npx tsc --noEmit
 npm run lint
 npm test
 npx expo-doctor
 npx expo export --platform web
 
-# Backend
+# Backend (2 suites / 16 tests passing)
 cd backend
 npm run build
 npm run lint
@@ -122,10 +134,11 @@ npm test
 npm run test:e2e
 ```
 
-## 7. Documentation Index
+## 8. Documentation Index
 
 - [docs/TEST_USERS.md](docs/TEST_USERS.md) — 20 synthetic test accounts & Work ID rules
 - [docs/WORKPULSE_V4_INTELLIGENCE_SPEC.md](docs/WORKPULSE_V4_INTELLIGENCE_SPEC.md) — V4 Intelligence formulas, APIs, security matrix & release status
+- [infrastructure/README.md](infrastructure/README.md) — Self-hosted intranet Docker & Nginx proxy setup
 - [ARCHITECTURE.md](ARCHITECTURE.md) — Backend & intranet architecture
 - [DATABASE.md](DATABASE.md) — Schema, 27 tables, 33 RLS policies & runtime roles
 - [docs/PHASE6_ADMINISTRATION_READINESS.md](docs/PHASE6_ADMINISTRATION_READINESS.md) — Administration permission matrix

@@ -184,7 +184,7 @@ export default function NetworkVerifyScreen() {
       </View>
 
       <Text style={[TYPOGRAPHY.micro, { color: colors.textMuted, textAlign: 'center' }]}>
-        Simulated Intranet Gate • Protected routes remain locked until verification succeeds
+        Network Security Gate • Protected routes remain locked until verification succeeds
       </Text>
 
       <NetworkSimulatorSheet visible={simVisible} onClose={() => setSimVisible(false)} />

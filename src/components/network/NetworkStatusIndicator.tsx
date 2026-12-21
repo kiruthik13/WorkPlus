@@ -22,16 +22,16 @@ export function NetworkStatusIndicator({ onPress }: { onPress?: () => void }) {
 
   const label =
     state === 'AUTHORIZED_NETWORK'
-      ? 'Intranet Verified (Simulated)'
+      ? 'Network Verified'
       : state === 'CHECKING_NETWORK'
-        ? 'Checking Intranet...'
+        ? 'Checking Network...'
         : state === 'NETWORK_DISCONNECTED'
-          ? 'Disconnected (Simulated)'
+          ? 'Disconnected'
           : state === 'SERVER_UNREACHABLE'
-            ? 'Server Unreachable (Simulated)'
+            ? 'Server Unreachable'
             : state === 'SESSION_EXPIRED'
-              ? 'Session Expired (Simulated)'
-              : 'Unauthorized Network (Simulated)';
+              ? 'Session Expired'
+              : 'Unauthorized Network';
 
   const Icon = isAuthorized ? ShieldCheck : state === 'NETWORK_DISCONNECTED' ? WifiOff : ShieldAlert;
 

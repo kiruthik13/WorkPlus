@@ -127,7 +127,7 @@ export function ProfileSettingsView() {
       </View>
 
       <View style={{ marginBottom: SPACING.xxl }}>
-        <SectionHeader title="Workspace & Prototype" />
+        <SectionHeader title="Account & Security" />
         <Card noPadding>
           {backendMode ? (
             <ListRow

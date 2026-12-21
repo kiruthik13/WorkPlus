@@ -70,7 +70,7 @@ export default function WelcomeScreen() {
         />
 
         <Text style={[TYPOGRAPHY.caption, { color: colors.textMuted, textAlign: 'center', marginTop: SPACING.lg }]}>
-          Frontend Prototype • Local Persistence • 34 Employees & 108 Tasks
+          WorkPulse Enterprise • Authorized Access Only
         </Text>
       </View>
     </ScreenContainer>

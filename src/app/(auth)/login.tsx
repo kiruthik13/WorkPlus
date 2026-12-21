@@ -61,8 +61,6 @@ export default function LoginScreen() {
   const [networkSimVisible, setNetworkSimVisible] = useState(false);
   const { isSimulatorEnabled } = useNetworkAccess();
   const [forgotModalVisible, setForgotModalVisible] = useState(false);
-  const [forgotEmail, setForgotEmail] = useState('');
-  const [forgotSent, setForgotSent] = useState(false);
 
   const {
     control,
@@ -111,19 +109,29 @@ export default function LoginScreen() {
   };
 
   return (
-    <ScreenContainer contentStyle={isWebDesktop ? styles.webScrollContent : undefined}>
+    <ScreenContainer contentStyle={styles.scrollContent}>
       <KeyboardAvoidingView
         behavior={Platform.OS === 'ios' ? 'padding' : undefined}
-        style={isWebDesktop ? styles.webAuthWrap : undefined}>
-        <View style={styles.headerRow}>
-          <Pressable onPress={() => router.back()} style={styles.backBtn} hitSlop={10}>
-            <ArrowLeft size={ICON_SIZES.lg} color={colors.text} />
+        style={[styles.authWrap, isWebDesktop ? styles.webAuthWrap : undefined]}>
+        <View style={styles.topBar}>
+          <Pressable
+            onPress={() => router.back()}
+            style={[
+              styles.backBtn,
+              { backgroundColor: colors.surface, borderColor: colors.border },
+            ]}
+            hitSlop={10}>
+            <ArrowLeft size={ICON_SIZES.md} color={colors.text} />
           </Pressable>
-          <View style={styles.flex}>
-            <Text style={[TYPOGRAPHY.screenTitle, { color: colors.text }]}>Sign In</Text>
-            <WorkPulseLogo size={18} textColor={colors.text} accentColor={colors.accent} />
-          </View>
           <NetworkStatusIndicator onPress={isSimulatorEnabled ? () => setNetworkSimVisible(true) : undefined} />
+        </View>
+
+        <View style={styles.brandBlock}>
+          <WorkPulseLogo size={24} textColor={colors.text} accentColor={colors.accent} />
+          <Text style={[TYPOGRAPHY.pageTitle, { color: colors.text, marginTop: SPACING.md }]}>Sign In</Text>
+          <Text style={[TYPOGRAPHY.body, { color: colors.textSecondary, marginTop: 4 }]}>
+            Sign in with your company credentials to continue.
+          </Text>
         </View>
 
         <Card style={{ marginBottom: SPACING.lg }}>
@@ -218,10 +226,7 @@ export default function LoginScreen() {
               <Text style={[TYPOGRAPHY.captionMedium, { color: colors.textSecondary }]}>Remember session</Text>
             </Pressable>
             <Pressable
-              onPress={() => {
-                setForgotSent(false);
-                setForgotModalVisible(true);
-              }}
+              onPress={() => setForgotModalVisible(true)}
               hitSlop={10}>
               <Text style={[TYPOGRAPHY.captionMedium, { color: colors.primary }]}>Forgot password?</Text>
             </Pressable>
@@ -290,34 +295,15 @@ export default function LoginScreen() {
         onRequestClose={() => setForgotModalVisible(false)}>
         <View style={[styles.modalOverlay, { backgroundColor: colors.overlay }]}>
           <Card style={styles.modalCard}>
-            <Text style={[TYPOGRAPHY.sectionHeading, { color: colors.text }]}>Reset Password (Simulated)</Text>
+            <Text style={[TYPOGRAPHY.sectionHeading, { color: colors.text }]}>Reset Password</Text>
             <Text style={[TYPOGRAPHY.body, { color: colors.textSecondary, marginTop: 6, marginBottom: SPACING.lg }]}>
-              In this frontend prototype, all demo accounts use password &ldquo;demo123&rdquo;. Enter your email to simulate a reset link.
+              Password resets are managed securely by your administrator. Please contact your CTO or Manager if you cannot sign in.
             </Text>
-            <View style={[styles.inputWrap, { borderColor: colors.border, backgroundColor: colors.elevatedSurface }]}>
-              <Mail size={ICON_SIZES.sm} color={colors.textMuted} />
-              <TextInput
-                value={forgotEmail}
-                onChangeText={setForgotEmail}
-                placeholder="employee@workpulse.io"
-                placeholderTextColor={colors.textMuted}
-                style={[styles.input, { color: colors.text }]}
-              />
-            </View>
-            {forgotSent ? (
-              <Text style={[TYPOGRAPHY.caption, { color: colors.success, marginTop: SPACING.sm }]}>
-                Simulated reset instructions logged for {forgotEmail || 'demo user'}.
-              </Text>
-            ) : null}
-            <View style={styles.modalActions}>
-              <PrimaryButton
-                title="Close"
-                variant="secondary"
-                onPress={() => setForgotModalVisible(false)}
-                style={{ flex: 1 }}
-              />
-              <PrimaryButton title="Send Link" onPress={() => setForgotSent(true)} style={{ flex: 1 }} />
-            </View>
+            <PrimaryButton
+              title="Close"
+              variant="secondary"
+              onPress={() => setForgotModalVisible(false)}
+            />
           </Card>
         </View>
       </Modal>
@@ -327,28 +313,35 @@ export default function LoginScreen() {
 }
 
 const styles = StyleSheet.create({
-  flex: { flex: 1 },
-  webScrollContent: {
+  scrollContent: {
     flexGrow: 1,
     justifyContent: 'center',
+    paddingVertical: SPACING.xl,
+  },
+  authWrap: {
+    width: '100%',
   },
   webAuthWrap: {
-    width: '100%',
     maxWidth: 460,
     alignSelf: 'center',
   },
-  headerRow: {
+  topBar: {
     flexDirection: 'row',
     alignItems: 'center',
-    gap: SPACING.md,
-    marginBottom: SPACING.xxl,
+    justifyContent: 'space-between',
+    gap: SPACING.sm,
+    marginBottom: SPACING.xl,
   },
   backBtn: {
-    width: 40,
-    height: 40,
-    borderRadius: 10,
+    width: 38,
+    height: 38,
+    borderRadius: 12,
+    borderWidth: 1,
     alignItems: 'center',
     justifyContent: 'center',
+  },
+  brandBlock: {
+    marginBottom: SPACING.xl,
   },
   errorBox: {
     padding: SPACING.md,
@@ -366,13 +359,16 @@ const styles = StyleSheet.create({
   },
   input: {
     flex: 1,
+    minWidth: 0,
     fontSize: 14,
     paddingVertical: 10,
   },
   optionsRow: {
     flexDirection: 'row',
+    flexWrap: 'wrap',
     alignItems: 'center',
     justifyContent: 'space-between',
+    gap: SPACING.sm,
     marginTop: SPACING.lg,
   },
   rememberRow: {
