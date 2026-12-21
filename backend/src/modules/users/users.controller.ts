@@ -57,6 +57,15 @@ export class UsersController {
     return this.usersService.getById(actor, id);
   }
 
+  @Get(':id/activity')
+  @ApiOperation({ summary: 'Get employee last login, weekly worked hours, and recent work activity' })
+  getActivity(
+    @CurrentActor() actor: AuthenticatedActor,
+    @Param('id', ParseUUIDPipe) id: string,
+  ) {
+    return this.usersService.getEmployeeActivity(actor, id);
+  }
+
   @Patch(':id')
   @ApiOperation({ summary: 'Update employee profile with field-level authorization' })
   update(

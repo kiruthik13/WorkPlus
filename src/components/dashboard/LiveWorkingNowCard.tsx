@@ -17,8 +17,16 @@ interface TeamActiveSession {
   employee_name: string;
   employee_role: string;
   employee_title: string;
+  weekly_capacity_minutes?: number;
+  week_logged_minutes?: number;
   task_code: string;
   task_title: string;
+}
+
+function formatWeekHours(seconds: number): string {
+  const hrs = Math.floor(seconds / 3600);
+  const mins = Math.floor((seconds % 3600) / 60);
+  return `${hrs}h ${mins}m`;
 }
 
 function formatElapsed(seconds: number): string {
@@ -84,6 +92,8 @@ export function LiveWorkingNowCard({ title = 'Live Working Now' }: { title?: str
                 ? Math.max(0, Math.floor((nowMs - startedMs) / 1000))
                 : 0;
             const totalSeconds = Number(s.accumulated_seconds ?? 0) + liveExtra;
+            const weekSeconds = Number(s.week_logged_minutes ?? 0) * 60 + totalSeconds;
+            const capHours = Math.max(1, Math.round(Number(s.weekly_capacity_minutes ?? 2400) / 60));
             const isActive = s.status === 'active';
             return (
               <ListRow
@@ -96,7 +106,7 @@ export function LiveWorkingNowCard({ title = 'Live Working Now' }: { title?: str
                   )
                 }
                 title={s.employee_name}
-                subtitle={`${s.task_code} • ${s.task_title}`}
+                subtitle={`${s.task_code} • ${s.task_title}\nWeek: ${formatWeekHours(weekSeconds)} / ${capHours}h`}
                 right={
                   <View style={styles.rightWrap}>
                     <Text

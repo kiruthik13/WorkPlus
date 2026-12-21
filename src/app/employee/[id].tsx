@@ -16,6 +16,7 @@ import {
   SectionHeader,
 } from '@/components/ui/Primitives';
 import { TaskCard } from '@/components/tasks/TaskCard';
+import { EmployeeActivityCard } from '@/components/employee/EmployeeActivityCard';
 import { useTheme } from '@/hooks/useTheme';
 import { useFeedback } from '@/components/ui/FeedbackProvider';
 import { useAppStore } from '@/stores/useAppStore';
@@ -84,6 +85,11 @@ export default function EmployeeProfileScreen() {
   const manager = employees.find((e) => e.id === target.managerId);
   const workload = calculateEmployeeWorkload(target, tasks);
   const canTransfer = actor.role === 'cto' || (team ? canManageTeam(actor, team) : false);
+  const canEditCapacity =
+    isBackendApiEnabled() &&
+    (actor.role === 'cto' ||
+      (actor.role === 'manager' && (team ? actor.managedTeamIds.includes(team.id) : target.managerId === actor.id)) ||
+      (actor.role === 'team_lead' && team?.leadId === actor.id && target.id !== actor.id));
 
   const eligibleTeams = teams.filter(
     (t) => t.id !== target.teamId && (actor.role === 'cto' || actor.managedTeamIds.includes(t.id)),
@@ -193,6 +199,14 @@ export default function EmployeeProfileScreen() {
           </View>
         ) : null}
       </Card>
+
+      <EmployeeActivityCard
+        employeeId={target.id}
+        employeeName={target.name}
+        fallbackCapacityHours={target.weeklyCapacityHours}
+        canEditCapacity={canEditCapacity}
+        onCapacityUpdated={hydrateFromBackend}
+      />
 
       <SectionHeader title={`Assigned Tasks (${empTasks.length})`} />
       <Card noPadding>

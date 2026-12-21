@@ -154,3 +154,38 @@ export function changeOwnEmailApi(newEmail: string) {
     },
   );
 }
+
+export interface EmployeeActivityResponse {
+  employeeId: string;
+  lastLoginAt: string | null;
+  weeklyCapacityHours: number;
+  weekStartIso: string;
+  loggedThisWeekMinutes: number;
+  lastWorkedAt: string | null;
+  activeSession: {
+    id: string;
+    taskId: string;
+    taskCode: string;
+    taskTitle: string;
+    status: 'active' | 'paused';
+    startedAt: string;
+    accumulatedSeconds: number;
+  } | null;
+  recentLogs: {
+    id: string;
+    taskId: string;
+    taskCode: string;
+    taskTitle: string;
+    loggedMinutes: number;
+    note: string;
+    loggedAt: string;
+  }[];
+  recentLogins: {
+    id: string;
+    createdAt: string;
+  }[];
+}
+
+export function fetchEmployeeActivityApi(id: string) {
+  return apiRequest<EmployeeActivityResponse>(`/users/${id}/activity`);
+}

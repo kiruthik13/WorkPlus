@@ -68,6 +68,25 @@ export class AuthService {
     }
 
     const actor = await this.loadActorByAuthUser(data.user.id, data.user.email ?? email);
+    try {
+      await this.db.withActorTransaction(actor, async (client) => {
+        await client.query(`SELECT public.record_profile_login($1, $2)`, [
+          actor.organizationId,
+          actor.profileId,
+        ]);
+        await client.query(
+          `INSERT INTO audit_logs (organization_id, actor_id, action, entity_type, entity_id, metadata)
+           VALUES ($1, $2, 'USER_LOGIN', 'auth', $2, $3::jsonb)`,
+          [
+            actor.organizationId,
+            actor.profileId,
+            JSON.stringify({ email: actor.email, role: actor.role }),
+          ],
+        );
+      });
+    } catch {
+      // Never block valid authentication if activity logging fails transiently.
+    }
     return {
       accessToken: data.session.access_token,
       refreshToken: data.session.refresh_token,

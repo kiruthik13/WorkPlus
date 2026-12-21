@@ -74,7 +74,7 @@ export class UsersService {
         `SELECT p.id, p.employee_code, p.name, p.email, p.email_change_count, p.role, p.title, p.avatar_color,
                 p.manager_id, p.weekly_capacity_minutes, p.planned_leave_minutes,
                 p.availability, p.experience_years, p.joined_at, p.is_active,
-                p.deactivated_reason, p.deactivated_at,
+                p.deactivated_reason, p.deactivated_at, p.last_login_at,
                 COALESCE(
                   (SELECT tm.team_id FROM team_memberships tm WHERE tm.employee_id = p.id AND tm.left_at IS NULL LIMIT 1),
                   (SELECT t.id FROM teams t WHERE t.lead_id = p.id LIMIT 1)
@@ -88,6 +88,149 @@ export class UsersService {
         throw new NotFoundException('Employee not found or not accessible.');
       }
       return res.rows[0];
+    });
+  }
+
+  async getEmployeeActivity(actor: AuthenticatedActor, targetId: string) {
+    const isSelf = actor.profileId === targetId;
+    return this.db.withActorTransaction(actor, async (client) => {
+      const targetRes = await client.query<{
+        id: string;
+        name: string;
+        role: string;
+        weekly_capacity_minutes: number;
+        last_login_at: string | null;
+      }>(
+        `SELECT id, name, role, weekly_capacity_minutes, last_login_at
+         FROM profiles
+         WHERE id = $1 AND organization_id = $2`,
+        [targetId, actor.organizationId],
+      );
+      const target = targetRes.rows[0];
+      if (!target) {
+        throw new NotFoundException('Employee not found or not accessible.');
+      }
+
+      if (!isSelf && actor.role === 'member') {
+        throw new ForbiddenException('You can only view your own activity.');
+      }
+
+      if (!isSelf && actor.role === 'team_lead') {
+        const teamCheck = await client.query<{ id: string }>(
+          `SELECT tm.employee_id AS id
+           FROM team_memberships tm
+           JOIN teams t ON t.id = tm.team_id
+           WHERE tm.employee_id = $1
+             AND tm.left_at IS NULL
+             AND t.lead_id = $2
+             AND t.organization_id = $3
+           LIMIT 1`,
+          [targetId, actor.profileId, actor.organizationId],
+        );
+        if (teamCheck.rowCount === 0) {
+          throw new ForbiddenException('Team Leads can only view activity for their own team members.');
+        }
+      }
+
+      const weekRes = await client.query<{ week_start: string; week_logged_minutes: number }>(
+        `SELECT date_trunc('week', now())::text AS week_start,
+                COALESCE(SUM(logged_minutes), 0)::integer AS week_logged_minutes
+         FROM work_logs
+         WHERE organization_id = $1
+           AND employee_id = $2
+           AND logged_at >= date_trunc('week', now())`,
+        [actor.organizationId, targetId],
+      );
+
+      const activeRes = await client.query<{
+        id: string;
+        task_id: string;
+        status: 'active' | 'paused';
+        started_at: string;
+        accumulated_seconds: number;
+        task_code: string;
+        task_title: string;
+      }>(
+        `SELECT ws.id, ws.task_id, ws.status, ws.started_at, ws.accumulated_seconds,
+                t.task_code, t.title AS task_title
+         FROM work_sessions ws
+         JOIN tasks t ON t.id = ws.task_id
+         WHERE ws.organization_id = $1
+           AND ws.employee_id = $2
+           AND ws.status IN ('active', 'paused')
+         ORDER BY ws.started_at DESC
+         LIMIT 1`,
+        [actor.organizationId, targetId],
+      );
+
+      const logsRes = await client.query<{
+        id: string;
+        task_id: string;
+        logged_minutes: number;
+        note: string;
+        logged_at: string;
+        task_code: string;
+        task_title: string;
+      }>(
+        `SELECT wl.id, wl.task_id, wl.logged_minutes, wl.note, wl.logged_at,
+                t.task_code, t.title AS task_title
+         FROM work_logs wl
+         JOIN tasks t ON t.id = wl.task_id
+         WHERE wl.organization_id = $1
+           AND wl.employee_id = $2
+         ORDER BY wl.logged_at DESC
+         LIMIT 12`,
+        [actor.organizationId, targetId],
+      );
+
+      const loginsRes = await client.query<{ id: string; created_at: string }>(
+        `SELECT id, created_at
+         FROM audit_logs
+         WHERE organization_id = $1
+           AND actor_id = $2
+           AND action = 'USER_LOGIN'
+         ORDER BY created_at DESC
+         LIMIT 8`,
+        [actor.organizationId, targetId],
+      );
+
+      const lastWorkedAt =
+        activeRes.rows[0]?.status === 'active'
+          ? new Date().toISOString()
+          : logsRes.rows[0]?.logged_at ?? activeRes.rows[0]?.started_at ?? null;
+
+      return {
+        employeeId: target.id,
+        lastLoginAt: target.last_login_at,
+        weeklyCapacityHours: Number((Number(target.weekly_capacity_minutes ?? 2400) / 60).toFixed(2)),
+        weekStartIso: weekRes.rows[0]?.week_start ?? new Date().toISOString(),
+        loggedThisWeekMinutes: Number(weekRes.rows[0]?.week_logged_minutes ?? 0),
+        lastWorkedAt,
+        activeSession: activeRes.rows[0]
+          ? {
+              id: activeRes.rows[0].id,
+              taskId: activeRes.rows[0].task_id,
+              taskCode: activeRes.rows[0].task_code,
+              taskTitle: activeRes.rows[0].task_title,
+              status: activeRes.rows[0].status,
+              startedAt: activeRes.rows[0].started_at,
+              accumulatedSeconds: Number(activeRes.rows[0].accumulated_seconds ?? 0),
+            }
+          : null,
+        recentLogs: logsRes.rows.map((l) => ({
+          id: l.id,
+          taskId: l.task_id,
+          taskCode: l.task_code,
+          taskTitle: l.task_title,
+          loggedMinutes: Number(l.logged_minutes ?? 0),
+          note: l.note ?? '',
+          loggedAt: l.logged_at,
+        })),
+        recentLogins: loginsRes.rows.map((r) => ({
+          id: r.id,
+          createdAt: r.created_at,
+        })),
+      };
     });
   }
 
@@ -356,8 +499,23 @@ export class UsersService {
     dto: UpdateEmployeeDto,
   ) {
     const isSelf = actor.profileId === targetId;
-    if (actor.role !== 'cto' && actor.role !== 'manager' && !isSelf) {
+    const isTeamLeadCapacityOnly =
+      actor.role === 'team_lead' &&
+      !isSelf &&
+      dto.weeklyCapacityMinutes !== undefined &&
+      dto.name === undefined &&
+      dto.title === undefined &&
+      dto.employeeCode === undefined &&
+      dto.availability === undefined &&
+      dto.plannedLeaveMinutes === undefined &&
+      dto.skills === undefined;
+
+    if (actor.role !== 'cto' && actor.role !== 'manager' && !isSelf && !isTeamLeadCapacityOnly) {
       throw new ForbiddenException('Not authorized to update this employee.');
+    }
+
+    if (dto.weeklyCapacityMinutes !== undefined && (dto.weeklyCapacityMinutes < 60 || dto.weeklyCapacityMinutes > 10080)) {
+      throw new BadRequestException('Weekly capacity must be between 1 and 168 hours.');
     }
 
     if (
@@ -380,6 +538,25 @@ export class UsersService {
     }
 
     return this.db.withActorTransaction(actor, async (client) => {
+      if (actor.role === 'team_lead' && !isSelf) {
+        const tlScope = await client.query<{ id: string }>(
+          `SELECT tm.employee_id AS id
+           FROM team_memberships tm
+           JOIN teams t ON t.id = tm.team_id
+           WHERE tm.employee_id = $1
+             AND tm.left_at IS NULL
+             AND t.lead_id = $2
+             AND t.organization_id = $3
+           LIMIT 1`,
+          [targetId, actor.profileId, actor.organizationId],
+        );
+        if (tlScope.rowCount === 0) {
+          throw new ForbiddenException(
+            'Team Leads can only edit weekly capacity for their own team members.',
+          );
+        }
+      }
+
       if (actor.role === 'manager' && !isSelf) {
         const scopeRes = await client.query<{ id: string }>(
           `SELECT p.id

@@ -49,6 +49,14 @@ export class WorkLogsController {
       const res = await client.query(
         `SELECT ws.id, ws.task_id, ws.employee_id, ws.status, ws.started_at, ws.paused_at, ws.accumulated_seconds,
                 p.name AS employee_name, p.role AS employee_role, p.title AS employee_title,
+                p.weekly_capacity_minutes,
+                COALESCE((
+                  SELECT SUM(wl.logged_minutes)::integer
+                  FROM work_logs wl
+                  WHERE wl.organization_id = ws.organization_id
+                    AND wl.employee_id = ws.employee_id
+                    AND wl.logged_at >= date_trunc('week', now())
+                ), 0) AS week_logged_minutes,
                 t.task_code, t.title AS task_title
          FROM work_sessions ws
          JOIN profiles p ON p.id = ws.employee_id
