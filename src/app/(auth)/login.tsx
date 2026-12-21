@@ -7,7 +7,6 @@ import {
   Pressable,
   ScrollView,
   StyleSheet,
-  Switch,
   Text,
   TextInput,
   View,
@@ -25,6 +24,7 @@ import {
   PrimaryButton,
   ScreenContainer,
 } from '@/components/ui/Primitives';
+import { useResponsiveLayout } from '@/hooks/useResponsiveLayout';
 import { useTheme } from '@/hooks/useTheme';
 import { useAppStore } from '@/stores/useAppStore';
 import { DEMO_ACCOUNT_PRESETS } from '@/mock/organization';
@@ -46,6 +46,8 @@ type LoginFormValues = z.infer<typeof loginSchema>;
 
 export default function LoginScreen() {
   const { colors } = useTheme();
+  const { isDesktop } = useResponsiveLayout();
+  const isWebDesktop = Platform.OS === 'web' && isDesktop;
   const loginWithCredentials = useAppStore((s) => s.loginWithCredentials);
   const loginWithDemoAccount = useAppStore((s) => s.loginWithDemoAccount);
   const setBackendAuthenticatedActor = useAppStore((s) => s.setBackendAuthenticatedActor);
@@ -109,8 +111,10 @@ export default function LoginScreen() {
   };
 
   return (
-    <ScreenContainer>
-      <KeyboardAvoidingView behavior={Platform.OS === 'ios' ? 'padding' : undefined}>
+    <ScreenContainer contentStyle={isWebDesktop ? styles.webScrollContent : undefined}>
+      <KeyboardAvoidingView
+        behavior={Platform.OS === 'ios' ? 'padding' : undefined}
+        style={isWebDesktop ? styles.webAuthWrap : undefined}>
         <View style={styles.headerRow}>
           <Pressable onPress={() => router.back()} style={styles.backBtn} hitSlop={10}>
             <ArrowLeft size={ICON_SIZES.lg} color={colors.text} />
@@ -194,14 +198,25 @@ export default function LoginScreen() {
           ) : null}
 
           <View style={styles.optionsRow}>
-            <View style={styles.rememberRow}>
-              <Switch
-                value={rememberMe}
-                onValueChange={setRememberMe}
-                trackColor={{ false: colors.border, true: colors.primary }}
-              />
-              <Text style={[TYPOGRAPHY.caption, { color: colors.text }]}>Remember session</Text>
-            </View>
+            <Pressable
+              style={styles.rememberRow}
+              onPress={() => setRememberMe((v) => !v)}
+              accessibilityRole="switch"
+              accessibilityState={{ checked: rememberMe }}
+              accessibilityLabel="Remember session"
+              hitSlop={8}>
+              <View
+                style={[
+                  styles.toggleTrack,
+                  {
+                    backgroundColor: rememberMe ? colors.primary : colors.border,
+                    alignItems: rememberMe ? 'flex-end' : 'flex-start',
+                  },
+                ]}>
+                <View style={[styles.toggleThumb, { backgroundColor: colors.white }]} />
+              </View>
+              <Text style={[TYPOGRAPHY.captionMedium, { color: colors.textSecondary }]}>Remember session</Text>
+            </Pressable>
             <Pressable
               onPress={() => {
                 setForgotSent(false);
@@ -313,6 +328,15 @@ export default function LoginScreen() {
 
 const styles = StyleSheet.create({
   flex: { flex: 1 },
+  webScrollContent: {
+    flexGrow: 1,
+    justifyContent: 'center',
+  },
+  webAuthWrap: {
+    width: '100%',
+    maxWidth: 460,
+    alignSelf: 'center',
+  },
   headerRow: {
     flexDirection: 'row',
     alignItems: 'center',
@@ -354,7 +378,24 @@ const styles = StyleSheet.create({
   rememberRow: {
     flexDirection: 'row',
     alignItems: 'center',
-    gap: 8,
+    gap: 10,
+  },
+  toggleTrack: {
+    width: 38,
+    height: 22,
+    borderRadius: 11,
+    padding: 2,
+    justifyContent: 'center',
+  },
+  toggleThumb: {
+    width: 18,
+    height: 18,
+    borderRadius: 9,
+    shadowColor: '#000',
+    shadowOffset: { width: 0, height: 1 },
+    shadowOpacity: 0.16,
+    shadowRadius: 2,
+    elevation: 2,
   },
   demoIcon: {
     width: 36,

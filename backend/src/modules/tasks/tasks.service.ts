@@ -395,6 +395,56 @@ export class TasksService {
         );
       }
 
+      if (dto.toStatus === 'in_review' || dto.toStatus === 'completed') {
+        const stoppedSessions = await client.query<{
+          id: string;
+          employee_id: string;
+          accumulated_seconds: number;
+        }>(
+          `UPDATE work_sessions
+           SET status = 'stopped',
+               ended_at = now(),
+               accumulated_seconds = accumulated_seconds + CASE
+                 WHEN status = 'active' THEN GREATEST(0, EXTRACT(EPOCH FROM (now() - started_at))::integer)
+                 ELSE 0
+               END
+           WHERE organization_id = $1
+             AND task_id = $2
+             AND employee_id = $3
+             AND status IN ('active', 'paused')
+           RETURNING id, employee_id, accumulated_seconds`,
+          [actor.organizationId, taskId, actor.profileId],
+        );
+
+        let autoLoggedMinutes = 0;
+        for (const sess of stoppedSessions.rows) {
+          const minutes = Math.max(1, Math.round(Number(sess.accumulated_seconds ?? 0) / 60));
+          autoLoggedMinutes += minutes;
+          await client.query(
+            `INSERT INTO work_logs (organization_id, task_id, employee_id, logged_minutes, note)
+             VALUES ($1, $2, $3, $4, $5)`,
+            [
+              actor.organizationId,
+              taskId,
+              sess.employee_id,
+              minutes,
+              dto.toStatus === 'in_review'
+                ? 'Auto-logged on review submission'
+                : 'Auto-logged on task completion',
+            ],
+          );
+        }
+        if (autoLoggedMinutes > 0) {
+          const minutesUpdated = await client.query<{ actual_minutes: number }>(
+            `UPDATE tasks SET actual_minutes = actual_minutes + $1 WHERE id = $2 RETURNING actual_minutes`,
+            [autoLoggedMinutes, taskId],
+          );
+          if (minutesUpdated.rows[0]) {
+            updated.rows[0].actual_minutes = minutesUpdated.rows[0].actual_minutes;
+          }
+        }
+      }
+
       await this.audit.record(client, {
         organizationId: actor.organizationId,
         actorId: actor.profileId,
