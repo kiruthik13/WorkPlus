@@ -78,7 +78,12 @@ export function ResponsiveAppShell({
   const groups: NavItemConfig['group'][] = ['Workspace', 'Operations', 'Account'];
 
   return (
-    <View style={[styles.shell, { backgroundColor: colors.background }]}>
+    <View
+      style={[
+        styles.shell,
+        { backgroundColor: colors.background },
+        Platform.OS === 'web' ? ({ height: '100vh', overflow: 'hidden' } as unknown as ViewStyle) : null,
+      ]}>
       {/* Workspace navigation */}
       <View
         style={[
@@ -202,7 +207,7 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'space-between',
-    flexWrap: 'wrap',
+    gap: 8,
     paddingHorizontal: 4,
     marginBottom: SPACING.xxl,
   },
@@ -249,5 +254,7 @@ const styles = StyleSheet.create({
   },
   content: {
     flex: 1,
+    minWidth: 0,
+    overflow: 'hidden',
   },
 });

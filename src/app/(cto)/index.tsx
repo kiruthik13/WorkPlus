@@ -30,6 +30,7 @@ import {
 } from 'lucide-react-native';
 
 import { DashboardHeader } from '@/components/dashboard/DashboardHeader';
+import { LiveWorkingNowCard } from '@/components/dashboard/LiveWorkingNowCard';
 import { WorkPulseLogo } from '@/components/brand/WorkPulseLogo';
 import { formatHumanDate } from '@/utils/formatters';
 import { DeliveryOverview } from '@/components/charts/Charts';
@@ -359,6 +360,8 @@ export default function CTODashboardScreen() {
           <ActionCenterList actions={intel.topActions} limit={3} />
         </View>
       ) : null}
+
+      <LiveWorkingNowCard title="Live Working Now (Org)" />
 
       {/* Responsive Workspace Body */}
       {isDesktop ? (

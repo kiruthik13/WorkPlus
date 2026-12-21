@@ -7,6 +7,7 @@ import {
 } from '@nestjs/common';
 import { ApiBearerAuth, ApiOperation, ApiTags } from '@nestjs/swagger';
 import { IsOptional, IsString, IsUUID } from 'class-validator';
+import { Roles } from '../../common/decorators/auth.decorators';
 import { CurrentActor } from '../../common/decorators/current-actor.decorator';
 import { AuthenticatedActor } from '../../common/types/domain.types';
 import { DatabaseService } from '../../database/database.service';
@@ -37,6 +38,26 @@ export class WorkLogsController {
         [actor.profileId],
       );
       return res.rows[0] ?? null;
+    });
+  }
+
+  @Roles('cto', 'manager', 'team_lead')
+  @Get('timer/team-active')
+  @ApiOperation({ summary: 'Get active/paused work timer sessions visible to seniors (CTO/Manager/Team Lead)' })
+  getTeamActive(@CurrentActor() actor: AuthenticatedActor) {
+    return this.db.withActorTransaction(actor, async (client) => {
+      const res = await client.query(
+        `SELECT ws.id, ws.task_id, ws.employee_id, ws.status, ws.started_at, ws.paused_at, ws.accumulated_seconds,
+                p.name AS employee_name, p.role AS employee_role, p.title AS employee_title,
+                t.task_code, t.title AS task_title
+         FROM work_sessions ws
+         JOIN profiles p ON p.id = ws.employee_id
+         JOIN tasks t ON t.id = ws.task_id
+         WHERE ws.organization_id = $1 AND ws.status IN ('active', 'paused')
+         ORDER BY (ws.status = 'active') DESC, ws.started_at DESC`,
+        [actor.organizationId],
+      );
+      return res.rows;
     });
   }
 

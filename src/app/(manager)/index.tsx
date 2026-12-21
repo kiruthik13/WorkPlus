@@ -23,6 +23,7 @@ import {
   TeamCapacityRow,
 } from '@/components/ui/V3Primitives';
 import { DashboardHeader } from '@/components/dashboard/DashboardHeader';
+import { LiveWorkingNowCard } from '@/components/dashboard/LiveWorkingNowCard';
 import { useDashboardIntelligence } from '@/features/intelligence/hooks/useIntelligence';
 import { DeliveryPulseBar } from '@/features/intelligence/components/DeliveryPulseBar';
 import { ActionCenterList } from '@/features/intelligence/components/ActionCenterList';
@@ -289,6 +290,7 @@ export default function ManagerDashboardScreen() {
                 </View>
               ) : null}
               {actionCenterSection}
+              <LiveWorkingNowCard title="Live Working Now" />
               {teamCapacitySection}
               {keyReportsSection}
               <Card noPadding>

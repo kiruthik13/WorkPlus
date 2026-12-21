@@ -4,6 +4,7 @@ import React, { useState } from 'react';
 import {
   ActivityIndicator,
   Modal,
+  Platform,
   Pressable,
   PressableProps,
   RefreshControl,
@@ -42,7 +43,12 @@ export function ScreenContainer({
   const { colors } = useTheme();
   const { horizontalPadding, isDesktop } = useResponsiveLayout();
   const [internalRefreshing, setInternalRefreshing] = useState(false);
-  const maxWidthStyle = isDesktop ? { maxWidth: 1400 } : { maxWidth: 960 };
+  const maxWidthStyle =
+    Platform.OS === 'web' && isDesktop
+      ? { maxWidth: 1200 }
+      : isDesktop
+        ? { maxWidth: 1400 }
+        : { maxWidth: 960 };
 
   const handleRefresh = onRefresh
     ? onRefresh
@@ -476,14 +482,35 @@ export function BottomSheetModal({
   children: React.ReactNode;
 }) {
   const { colors } = useTheme();
+  const { isDesktop } = useResponsiveLayout();
+  const isWebDesktop = Platform.OS === 'web' && isDesktop;
   const reduced = useReducedMotion();
   return (
-    <Modal visible={visible} transparent animationType={reduced ? 'none' : 'slide'} onRequestClose={onClose}>
-      <Pressable style={[styles.sheetOverlay, { backgroundColor: colors.overlay }]} onPress={onClose}>
+    <Modal
+      visible={visible}
+      transparent
+      animationType={reduced ? 'none' : isWebDesktop ? 'fade' : 'slide'}
+      onRequestClose={onClose}>
+      <Pressable
+        style={[
+          styles.sheetOverlay,
+          { backgroundColor: colors.overlay },
+          isWebDesktop && { justifyContent: 'center', alignItems: 'center', padding: SPACING.xl },
+        ]}
+        onPress={onClose}>
         <Pressable
           onPress={(e) => e.stopPropagation()}
-          style={[styles.sheetContainer, { backgroundColor: colors.surface, borderColor: colors.border }]}>
-          <View style={[styles.sheetHandle, { backgroundColor: colors.border }]} />
+          style={[
+            styles.sheetContainer,
+            { backgroundColor: colors.surface, borderColor: colors.border },
+            isWebDesktop && {
+              width: '100%',
+              maxWidth: 520,
+              borderRadius: RADII.xl,
+              borderWidth: 1,
+            },
+          ]}>
+          {!isWebDesktop ? <View style={[styles.sheetHandle, { backgroundColor: colors.border }]} /> : null}
           <View style={styles.sheetHeader}>
             <Text style={[TYPOGRAPHY.sectionHeading, { color: colors.text }]}>{title}</Text>
             <Pressable onPress={onClose} hitSlop={10}>
@@ -785,6 +812,7 @@ const styles = StyleSheet.create({
   safe: { flex: 1 },
   flex: { flex: 1 },
   scrollContent: {
+    flexGrow: 1,
     paddingTop: SPACING.lg,
     paddingBottom: SPACING.huge,
   },
